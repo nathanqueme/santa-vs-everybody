@@ -1,0 +1,66 @@
+/// Bodies: a handful of points held together by sticks. While a fighter stands the points are posed;
+/// when he is knocked out the same points are let go.
+namespace santa
+
+@derive(Copy)
+pub struct Link {
+    pub a: u64
+    pub b: u64
+    pub len: f32
+}
+
+pub struct Rag {
+    /// 0 Santa, 2 the elf on top, 3 the parent, 4 the reindeer, 5 the elf below. Never a kid.
+    pub who: u32
+    pub p: Vec<V3>
+    pub q: Vec<V3>
+    pub links: Vec<Link>
+    pub age: f32
+    /// Still leaking.
+    pub wet: f32
+}
+
+pub const HIPS: u64 = 0
+pub const CHEST: u64 = 1
+pub const HEAD: u64 = 2
+pub const SANTA_POINTS: u64 = 11
+pub const DEER_POINTS: u64 = 12
+
+priv const SANTA_STICKS: [(u64, u64); 17] = [(0, 1), (1, 2), (0, 2), (1, 3), (3, 4), (1, 5), (5, 6), (0, 7), (7, 8), (0, 9), (9, 10), (3, 5), (7, 9), (0, 3), (0, 5), (1, 7), (1, 9)]
+/// Rump, withers, head, then elbow and glove, elbow and glove, knee and hoof, knee and hoof, then the muzzle.
+priv const DEER_STICKS: [(u64, u64); 20] = [(0, 1), (1, 2), (0, 2), (2, 11), (1, 11), (1, 3), (3, 4), (1, 5), (5, 6), (0, 7), (7, 8), (0, 9), (9, 10), (3, 5), (7, 9), (0, 3), (0, 5), (1, 7), (1, 9), (0, 11)]
+
+/// Lets a posed body go with velocity `v`, tumbling.
+pub fn Rag.loose(who: u32, pose: Vec<V3>, v: V3, spin: V3) -> Rag {
+    let r = Rag { who, p: pose.clone(), q: pose.clone(), links: [], age: 0.0, wet: 1.0 }
+    let mid = pose[0].mix(pose[1], 0.5)
+    for i in 0..r.p.len() {
+        let u = v.add(spin.cross(r.p[i].sub(mid)))
+        r.q[i] = r.p[i].sub(u.scale(STEP))
+    }
+    if who != 4 {
+        for k in SANTA_STICKS { r.tie(k.0, k.1) }
+    } else {
+        for k in DEER_STICKS { r.tie(k.0, k.1) }
+    }
+    move r
+}
+/// Which way a loose body faces, from its elbows and spine.
+pub fn Rag.face(r: Rag) -> V3 { r.p[3].sub(r.p[5]).cross(r.p[CHEST].sub(r.p[HIPS])).unit(v3(0.0, 0.0, 1.0)) }
+
+priv fn Rag.tie(mut r: Rag, a: u64, b: u64) {
+    let len = r.p[a].sub(r.p[b]).len()
+    r.links.push(Link { a, b, len })
+}
+
+pub fn Rag.solve(mut r: Rag) {
+    for k in 0u32..4 {
+        for l in r.links {
+            let d = r.p[l.b].sub(r.p[l.a])
+            let n = std.f32.max(d.len(), 0.0001)
+            let m = d.scale(0.5 * (n - l.len) / n)
+            r.p[l.a] = r.p[l.a].add(m)
+            r.p[l.b] = r.p[l.b].sub(m)
+        }
+    }
+}

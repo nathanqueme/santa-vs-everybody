@@ -1,0 +1,124 @@
+/// What the page may call, and the few things it does for us.
+namespace santa.web
+
+pub extern service Page {
+    fn mesh(shape: u32, verts: [f32], idx: [u32]) = "page_mesh";
+    /// `layer` 0 the ring and what is around it, 1 the stains, 2 whatever moves, 3 the crowd.
+    fn rows(layer: u32, shape: u32, xs: [f32]) = "page_rows";
+    fn draw(lens: [f32]) = "page_draw";
+    fn hud(xs: [f32]) = "page_hud";
+    fn cue(id: u32, gain: f32, rate: f32) = "page_cue";
+    fn pcm(id: u32, xs: [f32]) = "page_pcm";
+}
+
+struct World {
+    game: santa.Game
+    batch: santa.Batch
+    /// Stains last sent: how many, and where the ring had got to.
+    sent: u64
+    ring: u64
+}
+
+/// `auto` 1 plays the demo behind the title.
+@export("sr_open")
+pub fn open(auto: u32) -> u64 needs { Page } {
+    for s in 0u32..9 {
+        let m = santa.mesh(s)
+        Page.mesh(s, m.verts, m.idx)
+    }
+    let w = World { game: santa.Game.new(auto), batch: santa.Batch.new(), sent: 0, ring: 0 }
+    w.game.scenery(mut w.batch)
+    send(0, w.batch)
+    std.hot.box_new<World>(move w)
+}
+
+priv fn send(layer: u32, b: santa.Batch) needs { Page } {
+    for s in 0u32..9 { Page.rows(layer, s, b.rows[s.to_u64()]) }
+}
+
+/// Keys held: right and forward, then bits for block 1, left 2, right 4. `tap` is a key that went
+/// down since the last call: 1 left, 2 right, 3 special, 4 roll.
+@export("sr_hands")
+pub fn hands(h: u64, x: f32, y: f32, held: u32, tap: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    let old = w.game.hands
+    w.game.hands = santa.Hands { x, y, block: held % 2 == 1, left: held / 2 % 2 == 1, right: held / 4 % 2 == 1, tap: if tap > 0 { tap } else { old.tap }, fresh: if tap > 0 { 0.22 } else { old.fresh } }
+    std.hot.box_put<World>(h, move w)
+}
+
+/// 0: the same opponent again. 1 to 4: a new evening, starting with that opponent.
+@export("sr_tell")
+pub fn tell(h: u64, what: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    w.game.auto = false
+    if what == 0 { w.game.meet(w.game.foe) } else if what == 5 { w.game.next() } else { w.game.restart(std.num.min(what, 4)) }
+    std.hot.box_put<World>(h, move w)
+}
+
+@export("sr_frame")
+pub fn frame(h: u64, dt: f32, aspect: f32) needs { Page } {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    w.game.aspect = aspect
+    w.game.update(dt)
+    for c in w.game.cues { Page.cue(c.id, c.gain, c.rate) }
+    w.game.cues.clear()
+    if w.sent != w.game.marks.len() || w.ring != w.game.oldest {
+        w.sent = w.game.marks.len()
+        w.ring = w.game.oldest
+        w.batch.clear()
+        w.game.stains(mut w.batch)
+        send(1, w.batch)
+    }
+    w.batch.clear()
+    w.game.actors(mut w.batch)
+    send(2, w.batch)
+    w.batch.clear()
+    w.game.crowd(mut w.batch)
+    send(3, w.batch)
+    Page.draw(w.game.lens(aspect))
+    let a = w.game.men[0]
+    let b = w.game.men[1]
+    let down_: f32 = if a.doing == santa.F_FLOOR { 1.0 } else if b.doing == santa.F_FLOOR { 2.0 } else { 0.0 }
+    Page.hud([
+        w.game.phase.to_f32(), w.game.since, w.game.foe.to_f32(), a.life / a.full, b.life / b.full, a.juice
+        w.game.combo.to_f32(), w.game.clock, down_, 0.0, 0.0
+        if w.game.demo { 1.0 } else { 0.0 }, w.game.winner.to_f32(), if w.game.timeup { 1.0 } else { 0.0 }, w.game.spent, w.game.lost.to_f32(), w.game.best.to_f32()
+        w.game.marks.len().to_f32(), a.doing.to_f32(), b.doing.to_f32(), a.mv.to_f32(), b.mv.to_f32(), b.taken.to_f32(), a.arms, w.game.gap()
+        if b.doing == santa.F_MOVE && b.t < santa.move_of(b.mv).wind { santa.move_of(b.mv).wind } else { 0.0 }
+    ])
+    std.hot.box_put<World>(h, move w)
+}
+
+/// For looking at one opponent: straight to the first bell, with the light already right.
+@export("sr_visit")
+pub fn visit(h: u64, foe: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    w.game.auto = false
+    w.game.restart(std.num.clamp(foe, 1, 4))
+    w.game.men[1].doing = santa.F_FREE
+    w.game.phase = santa.P_READY
+    std.hot.box_put<World>(h, move w)
+}
+
+/// For looking at one move: fighter `who` starts it, `apart` from the other, who has `life` left.
+@export("sr_pose")
+pub fn pose(h: u64, who: u32, mv: u32, apart: f32, life: f32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    let i = std.num.min(who, 1).to_u64()
+    w.game.phase = santa.P_FIGHT
+    w.game.men[0].p = santa.v3(0.0, 0.0, -0.5 * apart)
+    w.game.men[1].p = santa.v3(0.0, 0.0, 0.5 * apart)
+    w.game.men[0].yaw = 0.0
+    w.game.men[1].yaw = 3.1415927
+    w.game.men[i].doing = santa.F_MOVE
+    w.game.men[i].mv = mv
+    w.game.men[i].t = 0.0
+    w.game.men[i].spent = false
+    w.game.men[1 - i].doing = santa.F_FREE
+    w.game.men[1 - i].safe = 0.0
+    w.game.men[1 - i].life = life
+    std.hot.box_put<World>(h, move w)
+}
+
+@export("sr_sound")
+pub fn sound(id: u32) needs { Page } { Page.pcm(id, santa.sound(id)) }

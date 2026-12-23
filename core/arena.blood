@@ -1,0 +1,205 @@
+/// The ring, the stands around it, and the neighbourhood behind them.
+namespace santa
+
+pub const BOX: u32 = 0
+pub const BALL: u32 = 1
+pub const DRUM: u32 = 2
+pub const CONE: u32 = 3
+pub const RING: u32 = 4
+pub const PILL: u32 = 5
+/// A ball and a pill with few triangles, for the crowd.
+pub const BLOB: u32 = 6
+pub const BEAN: u32 = 7
+/// One flat square: a stain.
+pub const FLAT: u32 = 8
+pub const SHAPES: u64 = 9
+
+pub const M_PLAIN: f32 = 0.0
+pub const M_SNOW: f32 = 1.0
+pub const M_WOOD: f32 = 2.0
+pub const M_WALL: f32 = 3.0
+pub const M_CANDY: f32 = 4.0
+pub const M_GLOW: f32 = 5.0
+pub const M_BRICK: f32 = 6.0
+pub const M_BLOOD: f32 = 7.0
+pub const M_FUR: f32 = 8.0
+pub const M_GIFT: f32 = 9.0
+pub const M_TREE: f32 = 11.0
+pub const M_GOLD: f32 = 12.0
+pub const M_CANVAS: f32 = 13.0
+
+pub const WHITE: V3 = V3 { x: 0.93, y: 0.95, z: 1.0 }
+pub const RED: V3 = V3 { x: 0.72, y: 0.035, z: 0.04 }
+pub const GREEN: V3 = V3 { x: 0.04, y: 0.30, z: 0.10 }
+pub const BLUE: V3 = V3 { x: 0.08, y: 0.22, z: 0.70 }
+pub const GOLD: V3 = V3 { x: 1.0, y: 0.62, z: 0.16 }
+pub const TIMBER: V3 = V3 { x: 0.40, y: 0.21, z: 0.11 }
+
+/// Half the canvas, and how far from the middle a fighter may stand. The canvas is at height 0.
+pub const RING_HALF: f32 = 4.95
+pub const EDGE: f32 = 4.28
+/// The snow the ring stands in.
+pub const GROUND: f32 = -0.95
+
+@derive(Copy)
+pub struct Block {
+    pub f: Frame
+    pub half: V3
+    pub bevel: f32
+    pub shape: u32
+    pub mat: f32
+    pub hue: V3
+}
+
+/// Somebody watching. 0 an elf, 1 a kid, 2 a parent.
+@derive(Copy)
+pub struct Fan {
+    pub f: Frame
+    pub who: u32
+    /// Everyone bounces to a beat of their own.
+    pub beat: f32
+    pub hue: V3
+    pub hat: V3
+}
+
+pub struct Arena {
+    pub fans: Vec<Fan>
+    pub blocks: Vec<Block>
+    /// The few that bodies and blood can land on.
+    pub solid: Vec<Block>
+}
+
+@derive(Copy)
+pub struct Touch {
+    pub hit: bool
+    pub n: V3
+    pub deep: f32
+}
+
+priv fn Arena.put(mut a: Arena, f: Frame, shape: u32, half: V3, bevel: f32, mat: f32, hue: V3) {
+    a.blocks.push(Block { f, half, bevel, shape, mat, hue })
+}
+priv fn Arena.hard(mut a: Arena, f: Frame, shape: u32, half: V3, bevel: f32, mat: f32, hue: V3) {
+    a.put(f, shape, half, bevel, mat, hue)
+    a.solid.push(Block { f, half, bevel, shape, mat, hue })
+}
+
+priv fn spot(x: f32, y: f32, z: f32) -> Frame { Frame.at(v3(x, y, z), 0.0) }
+priv fn bulb(i: u32) -> V3 { if i % 3 == 0 { v3(1.0, 0.10, 0.06) } else if i % 3 == 1 { v3(1.0, 0.62, 0.12) } else { v3(0.10, 0.85, 0.25) } }
+
+priv fn Arena.tree(mut a: Arena, f: Frame, tall: f32) {
+    a.put(f.moved(v3(0.0, tall * 0.1, 0.0)), DRUM, v3(tall * 0.05, tall * 0.1, tall * 0.05), 0.0, M_WOOD, TIMBER)
+    for i in 0u32..4 {
+        let k = i.to_f32()
+        let r = tall * (0.34 - 0.065 * k)
+        a.put(f.moved(v3(0.0, tall * (0.30 + 0.19 * k), 0.0)), CONE, v3(r, tall * 0.17, r), 0.0, M_TREE, GREEN)
+    }
+}
+priv fn Arena.gift(mut a: Arena, x: f32, z: f32, r: f32, hue: V3) {
+    let f = Frame.at(v3(x, GROUND, z), x * 1.7 + z)
+    a.put(f.moved(v3(0.0, r * 0.8, 0.0)), BOX, v3(r, r * 0.8, r), 0.03, M_GIFT, hue)
+    for s in [-1.0f32, 1.0] { a.put(f.moved(v3(s * r * 0.24, r * 1.72, 0.0)).roll(s * 0.5), RING, v3(r * 0.26, r * 0.26, r * 0.14), 0.0, M_PLAIN, GOLD) }
+}
+/// A neighbour's house with a proper roof; `top` is where its walls end.
+priv fn Arena.house(mut a: Arena, x: f32, z: f32, top: f32, hue: V3) {
+    let f = Frame.at(v3(x, 0.0, z), 0.5 * std.f32.sin(x * 3.1 + z))
+    let deep = (13.0 + top) * 0.5
+    a.put(f.moved(v3(0.0, top - deep, 0.0)), BOX, v3(3.6, deep, 4.6), 0.05, M_WALL, hue)
+    for k in [-1.0f32, 1.0] { a.put(f.moved(v3(0.0, top + 2.5, 0.0)).roll(-k * 0.62).moved(v3(k * 2.5, -0.2, 0.0)), BOX, v3(2.7, 0.24, 5.1), 0.14, M_SNOW, WHITE) }
+    a.put(f.moved(v3(1.8, top + 2.2, -2.0)), BOX, v3(0.5, 1.5, 0.5), 0.05, M_BRICK, v3(0.42, 0.13, 0.09))
+}
+/// A wooded hump of snow.
+priv fn Arena.hump(mut a: Arena, x: f32, z: f32, top: f32) {
+    a.put(spot(x, top - 7.0, z), BALL, v3(9.5, 7.4, 9.5), 0.0, M_SNOW, WHITE)
+    for k in 0u32..5 {
+        let w = k.to_f32() * 1.35 + x
+        a.tree(spot(x + 4.4 * std.f32.sin(w), top - 1.1, z + 3.6 * std.f32.cos(w)), 3.4 + 1.5 * std.f32.sin(w * 5.0))
+    }
+}
+priv fn Arena.lolly(mut a: Arena, x: f32, z: f32, top: f32) {
+    let deep = (13.0 + top) * 0.5
+    a.put(spot(x, top - deep, z), PILL, v3(0.34, deep, 0.34), 0.34, M_PLAIN, WHITE)
+    a.put(spot(x, top + 2.2, z).spin(0.3).pitch(1.5707964), DRUM, v3(2.7, 0.42, 2.7), 0.0, M_CANDY, RED)
+}
+
+priv const COATS: [V3; 6] = [V3 { x: 0.75, y: 0.10, z: 0.08 }, V3 { x: 0.08, y: 0.26, z: 0.66 }, V3 { x: 0.95, y: 0.55, z: 0.06 }, V3 { x: 0.42, y: 0.12, z: 0.55 }, V3 { x: 0.05, y: 0.42, z: 0.40 }, V3 { x: 0.80, y: 0.24, z: 0.42 }]
+
+pub fn Arena.new() -> Arena {
+    let a = Arena { fans: [], blocks: [], solid: [] }
+    // A shelf of snow with a house under it, a platform, a canvas.
+    a.hard(spot(0.0, GROUND - 0.6, 0.0), BOX, v3(17.0, 0.6, 17.0), 0.45, M_SNOW, WHITE)
+    a.put(spot(0.0, -7.6, 0.0), BOX, v3(15.6, 6.2, 15.6), 0.05, M_WALL, v3(0.46, 0.13, 0.10))
+    a.hard(spot(0.0, -0.14, 0.0), BOX, v3(RING_HALF + 0.35, 0.14, RING_HALF + 0.35), 0.05, M_CANVAS, v3(0.86, 0.85, 0.82))
+    a.put(spot(0.0, -0.62, 0.0), BOX, v3(RING_HALF + 0.25, 0.40, RING_HALF + 0.25), 0.03, M_PLAIN, RED)
+    for side in 0u32..4 {
+        let f = Frame.at(ZERO, side.to_f32() * 1.5707964)
+        // Lights along the apron, a post at the corner. The ropes are drawn with whatever moves.
+        for i in 0u32..12 { a.put(f.moved(v3(i.to_f32() * 0.858 - 4.719, -0.36, RING_HALF + 0.29)), BALL, v3(0.075, 0.075, 0.075), 0.0, M_GLOW, bulb(i)) }
+        a.put(f.moved(v3(RING_HALF, 0.45, RING_HALF)), PILL, v3(0.15, 1.35, 0.15), 0.15, M_CANDY, WHITE)
+        a.put(f.moved(v3(RING_HALF, 1.92, RING_HALF)), BALL, v3(0.24, 0.24, 0.24), 0.0, M_GOLD, GOLD)
+        a.put(f.moved(v3(RING_HALF - 0.12, 0.92, RING_HALF - 0.12)).spin(0.785), BOX, v3(0.20, 0.52, 0.07), 0.06, M_PLAIN, if side % 2 == 0 { BLUE } else { GREEN })
+        // Three low steps, full of people.
+        for row in 0u32..3 {
+            let k = row.to_f32()
+            let z = 9.1 + 1.25 * k
+            let y = GROUND + 0.28 + 0.48 * k
+            a.put(f.moved(v3(0.0, y * 0.5 + GROUND * 0.5, z)), BOX, v3(7.4 + k * 0.5, (y - GROUND) * 0.5, 0.62), 0.05, M_WOOD, v3(0.55, 0.31, 0.16))
+            let n = 10 + row
+            for i in 0u32..n {
+                let q = std.f32.fract(std.f32.sin((i * 7 + row * 31 + side * 57).to_f32() * 12.9898) * 4375.85)
+                let r = std.f32.fract(q * 17.31)
+                let x = (i.to_f32() + 0.5) * (14.0 + k) / n.to_f32() - 7.0 - k * 0.5 + 0.35 * (r - 0.5)
+                let g = f.moved(v3(x, y, z + 0.2 * (q - 0.5)))
+                a.fans.push(Fan { f: Frame { p: g.p, x: g.x.scale(-1.0), y: g.y, z: g.z.scale(-1.0) }, who: (q * 2.99).to_u32(), beat: r * 6.0, hue: COATS[(i * 5 + row + side * 2).to_u64() % 6], hat: COATS[(i + row * 3 + side).to_u64() % 6] })
+            }
+        }
+        // Lanterns at the corners of the shelf.
+        let g = f.moved(v3(11.6, GROUND, 11.6))
+        a.put(g.moved(v3(0.0, 2.7, 0.0)), PILL, v3(0.14, 2.8, 0.14), 0.14, M_CANDY, WHITE)
+        a.put(g.moved(v3(0.0, 5.7, 0.0)), BALL, v3(0.42, 0.46, 0.42), 0.0, M_GLOW, v3(1.0, 0.70, 0.28))
+        for k in 1u32..16 {
+            let u = k.to_f32() / 16.0
+            a.put(f.moved(v3(11.6 - 23.2 * u, GROUND + 5.3 - 5.2 * u * (1.0 - u), 11.6)), BLOB, v3(0.10, 0.13, 0.10), 0.0, M_GLOW, bulb(side + k))
+        }
+    }
+    a.tree(spot(14.0, GROUND, 14.0), 5.2)
+    a.tree(spot(-14.2, GROUND, 13.6), 6.4)
+    a.tree(spot(-13.6, GROUND, -14.2), 5.4)
+    a.tree(spot(13.8, GROUND, -13.8), 6.0)
+    a.gift(12.8, 12.6, 0.5, RED)
+    a.gift(-12.6, 12.9, 0.45, BLUE)
+    a.gift(-13.2, -12.4, 0.5, GREEN)
+    // The neighbourhood, all the way round.
+    for i in 0u32..13 {
+        let k = i.to_f32()
+        let w = k * 0.4833
+        let q = std.f32.fract(std.f32.sin(k * 7.13 + 1.7) * 437.5)
+        let d = 27.0 + 13.0 * q
+        let x = d * std.f32.sin(w)
+        let z = d * std.f32.cos(w)
+        if i % 3 == 0 { a.house(x, z, 0.4 + 2.5 * q, [v3(0.42, 0.30, 0.12), v3(0.46, 0.13, 0.10), v3(0.13, 0.24, 0.30)][(i / 3).to_u64() % 3]) } else if i % 3 == 1 { a.lolly(x, z, 3.0 + 3.5 * q) } else { a.hump(x * 1.45, z * 1.45, 0.5 + 3.0 * q) }
+    }
+    move a
+}
+
+/// Ball of radius `r` at `p` against one block.
+pub fn touch(b: Block, p: V3, r: f32) -> Touch {
+    let l = b.f.local(p)
+    let h = b.half
+    if l.x.abs() > h.x + r || l.y.abs() > h.y + r || l.z.abs() > h.z + r { return Touch { hit: false, n: UP, deep: 0.0 } }
+    let q = v3(std.f32.clamp(l.x, -h.x, h.x), std.f32.clamp(l.y, -h.y, h.y), std.f32.clamp(l.z, -h.z, h.z))
+    let d = l.sub(q)
+    let n = d.len()
+    if n >= r { return Touch { hit: false, n: UP, deep: 0.0 } }
+    if n > 0.0001 {
+        let u = d.scale(1.0 / n)
+        return Touch { hit: true, n: b.f.x.scale(u.x).add(b.f.y.scale(u.y)).add(b.f.z.scale(u.z)), deep: r - n }
+    }
+    // Centre inside: leave by the nearest face.
+    let ex = h.x - l.x.abs()
+    let ey = h.y - l.y.abs()
+    let ez = h.z - l.z.abs()
+    if ey <= ex && ey <= ez { return Touch { hit: true, n: b.f.y.scale(if l.y < 0.0 { -1.0 } else { 1.0 }), deep: ey + r } }
+    if ex <= ez { return Touch { hit: true, n: b.f.x.scale(if l.x < 0.0 { -1.0 } else { 1.0 }), deep: ex + r } }
+    Touch { hit: true, n: b.f.z.scale(if l.z < 0.0 { -1.0 } else { 1.0 }), deep: ez + r }
+}

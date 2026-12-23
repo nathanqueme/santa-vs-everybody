@@ -1,0 +1,136 @@
+/// The computer's side. It plays by the player's rules: it only ever asks for moves, and its big
+/// ones take long enough to be seen.
+namespace santa
+
+priv const STAND: u32 = 0
+priv const COME: u32 = 1
+priv const BACK: u32 = 2
+priv const ROUND: u32 = 3
+
+/// How soon each looks for the next thing to do, and how often it sees a punch coming.
+priv const HASTE: [f32; 5] = [0.20, 0.36, 0.66, 0.0, 0.44]
+priv const SIGHT: [f32; 5] = [0.86, 0.46, 0.08, 0.0, 0.30]
+
+/// Decides once about every move the other begins whether to defend. True while minded to.
+priv fn Game.wary(mut g: Game, i: u64) -> bool {
+    let f = g.men[i]
+    let o = g.men[1 - i]
+    if o.doing == F_MOVE && o.swings != f.seen {
+        f.seen = o.swings
+        let m = move_of(o.mv)
+        if g.rnd() < SIGHT[f.kind.to_u64()] && m.harm > 0.0 { f.wary = m.wind + m.act + 0.10 }
+    }
+    f.wary = std.f32.max(0.0, f.wary - STEP)
+    g.men[i] = f
+    f.wary > 0.0
+}
+
+/// The elves' power: gone in a puff of snow, and back at his side.
+priv fn Game.vanish(mut g: Game) {
+    let a = (0.7 + 0.5 * g.rnd()) * if g.rnd() < 0.5 { 1.0f32 } else { -1.0 }
+    let from = g.men[1].p
+    let me = g.men[0].p
+    g.puff(from.add(UP.scale(0.8)), 40, 3.4)
+    let to = Frame.at(me, std.f32.atan2(from.x - me.x, from.z - me.z) + a).world(v3(0.0, 0.0, 1.9))
+    g.men[1].p = inside(to)
+    g.men[1].v = ZERO
+    let d = me.sub(g.men[1].p)
+    g.men[1].yaw = std.f32.atan2(d.x, d.z)
+    g.puff(g.men[1].p.add(UP.scale(0.8)), 40, 3.4)
+    g.cue(S_POWER, 0.6, 1.2)
+    g.voice(1, BOAST, 0.9)
+}
+
+/// Whoever is in the other corner: comes in, hits, backs off, and now and then uses its power.
+pub fn Game.think(mut g: Game) -> Wish {
+    let shy = g.wary(1)
+    let f = g.men[1]
+    let o = g.men[0]
+    let gap = g.gap()
+    if !f.free() { return NOTHING }
+    // Nobody is hit while he is down: give him room.
+    if o.down() { return Wish { y: if gap < 2.8 { -0.8 } else { 0.0 }, x: 0.3, ..NOTHING } }
+    if f.fed {
+        g.men[1].fed = false
+        g.men[1].flip = false
+        if gap < 2.0 { return Wish { want: HAYMAKER, ..NOTHING } }
+    }
+    if shy && gap < 2.4 {
+        if f.kind != ELVES && f.swings % 3 == 1 && f.tired <= 0.0 {
+            g.men[1].wary = 0.0
+            return Wish { x: f.side, y: -0.4, roll: true, ..NOTHING }
+        }
+        return Wish { block: true, ..NOTHING }
+    }
+    let close = 1.35 * size(f.kind)
+    let want: u32 = 0
+    f.wait -= STEP
+    if f.wait <= 0.0 {
+        let r = g.rnd()
+        let plan = STAND
+        let gone = false
+        if f.kind == KIDS {
+            // They throw from anywhere, and step back to throw some more.
+            if gap > 2.3 { if r < 0.42 { want = SNOWBALL } else if r < 0.88 { plan = COME } else { plan = ROUND } }
+            else if gap > 1.75 { if r < 0.26 { want = SNOWBALL } else { plan = if r < 0.80 { COME } else { ROUND } } }
+            else if r < 0.12 { want = SNOWBALL } else if r < 0.38 { want = POKE } else if r < 0.54 { want = KICK } else if r < 0.72 { want = HAYMAKER } else if r < 0.94 { plan = BACK }
+        } else if f.kind == ELVES {
+            if gap > 2.6 { if r < 0.18 { want = CHARGE } else if r < 0.32 { gone = true } else if r < 0.85 { plan = COME } else { plan = ROUND } }
+            else if gap > 1.75 { if r < 0.14 { gone = true } else { plan = if r < 0.80 { COME } else { ROUND } } }
+            else if r < 0.36 { want = POKE } else if r < 0.60 { want = KICK } else if r < 0.78 { want = HAYMAKER } else if r < 0.90 { plan = BACK }
+        } else {
+            if gap > 2.7 { if r < 0.42 { want = CHARGE } else if r < 0.56 { want = STOMP } else { plan = COME } }
+            else if gap > 1.9 { plan = if r < 0.8 { COME } else { ROUND } }
+            else if r < 0.34 { want = HAYMAKER } else if r < 0.50 { want = STOMP } else if r < 0.84 { want = POKE } else { plan = BACK }
+        }
+        if g.rnd() < 0.5 { f.side = -f.side }
+        f.plan = plan
+        // The boss hurries once he is losing.
+        f.wait = HASTE[f.kind.to_u64()] * (0.6 + 0.9 * g.rnd()) * if f.kind == KIDS && f.life < f.full * 0.4 { 0.65f32 } else { 1.0 }
+        f.flip = false
+        g.men[1] = f
+        if want == SNOWBALL || want == STOMP { g.voice(1, BOAST, 0.9) }
+        if gone {
+            g.vanish()
+            want = HAYMAKER
+        }
+        if want == HAYMAKER { g.men[1].flip = g.rnd() < 0.5 }
+        if want != 0 { return Wish { want, ..NOTHING } }
+    }
+    g.men[1] = f
+    let y: f32 = if f.plan == COME && gap > close { 1.0 } else if f.plan == BACK { -1.0 } else { 0.0 }
+    Wish { x: f.side * if f.plan == ROUND { 0.9f32 } else { 0.25 }, y, ..NOTHING }
+}
+
+/// Santa when nobody is playing him: closes in, strings punches together, defends what he notices.
+pub fn Game.think_santa(mut g: Game) -> Wish {
+    let shy = g.wary(0)
+    let f = g.men[0]
+    let o = g.men[1]
+    let gap = g.gap()
+    if f.doing == F_MOVE {
+        // Follow what has landed.
+        if !f.spent { return NOTHING }
+        let next: u32 = if f.mv == LEFT { if f.string >= 3 { UPPER } else { RIGHT } } else if f.mv == RIGHT { if f.string >= 3 { HOOK } else { LEFT } } else if f.juice >= PRICE { PRESENT } else { 0 }
+        return Wish { want: next, ..NOTHING }
+    }
+    if !f.free() { return NOTHING }
+    if shy {
+        // Out of the way of the big ones, arms up for the rest.
+        if heavy(o.mv) && o.t > move_of(o.mv).wind - 0.22 && gap < 3.4 { return Wish { x: f.side, roll: true, ..NOTHING } }
+        if gap < 2.6 && o.mv != CHARGE { return Wish { block: true, ..NOTHING } }
+    }
+    for q in g.shots { if q.from == 1 && q.p.sub(f.p).len() < 2.2 { return Wish { block: true, ..NOTHING } } }
+    let busy = o.down() || o.safe > 0.0
+    f.wait -= STEP
+    let want: u32 = 0
+    if f.wait <= 0.0 && !busy {
+        let r = g.rnd()
+        if gap < 1.5 { want = if r < 0.55 { LEFT } else if r < 0.80 { RIGHT } else { HOOK } } else if gap > 2.4 && f.juice >= PRICE && r < 0.25 { want = PRESENT }
+        if r < 0.2 { f.side = -f.side }
+        f.wait = HASTE[0] * (0.6 + 1.6 * g.rnd())
+    }
+    g.men[0] = f
+    let y: f32 = if busy { if gap < 2.2 { -0.7 } else { 0.0 } } else if gap > 1.25 { 1.0 } else { 0.0 }
+    Wish { x: f.side * 0.35, y, want, ..NOTHING }
+}

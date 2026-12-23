@@ -1,0 +1,282 @@
+namespace santa
+
+priv fn note(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
+priv fn run(mut g: Game, seconds: f32) {
+    for k in 0u32..(seconds * 60.0).to_u32() { g.update(1.0 / 60.0) }
+}
+/// In the ring with `foe`, bell rung, the other one told to do nothing for a while.
+priv fn bout(foe: u32, apart: f32) -> Game {
+    let g = Game.new(0)
+    g.meet(foe)
+    run(mut g, 4.2)
+    assert g.phase == P_FIGHT
+    calm(mut g, apart)
+    move g
+}
+priv fn calm(mut g: Game, apart: f32) {
+    g.men[0] = Fighter { life: g.men[0].life, juice: g.men[0].juice, p: v3(0.0, 0.0, -0.5 * apart), ..Fighter.new(SANTA) }
+    g.men[1] = Fighter { life: g.men[1].life, downs: g.men[1].downs, p: v3(0.0, 0.0, 0.5 * apart), wait: 99.0, side: 0.0, seen: 999, ..Fighter.new(g.foe) }
+    g.hands = Hands { x: 0.0, y: 0.0, block: false, left: false, right: false, tap: 0, fresh: 0.0 }
+}
+priv fn tap(mut g: Game, what: u32) {
+    g.hands.tap = what
+    g.hands.fresh = 0.22
+}
+
+test "a computer-played Santa can win a whole run" {
+    let g = Game.new(2)
+    for k in 0u32..900 {
+        if g.phase == P_WON { break }
+        if g.phase == P_LOST { g.meet(g.foe) }
+        run(mut g, 1.0)
+    }
+    provide { std.sys.Host } { note("--> computer Santa: ${g.spent.to_u32()} s of fighting, ${g.lost} bouts lost, ${g.marks.len()} stains") }
+    assert g.phase == P_WON
+    assert g.foe == KIDS
+    assert g.lost <= 4
+}
+
+test "hammering two buttons beats the first, and the last at most half the time" {
+    for foe in [ELVES, KIDS] {
+        let won: u32 = 0
+        for n in 0u64..6 {
+            let g = Game.new(0)
+            g.shuffle(n * 7919 + 13)
+            g.meet(foe)
+            for k in 0u32..12000 {
+                if g.phase == P_POSE || g.phase == P_LOST { break }
+                if k % 13 == 0 { tap(mut g, if k % 26 == 0 { LEFT } else { RIGHT }) }
+                g.update(1.0 / 60.0)
+            }
+            if g.winner == 0 { won += 1 }
+        }
+        provide { std.sys.Host } { note("--> hammering against $foe: won $won of 6") }
+        if foe == ELVES { assert won >= 3 } else { assert won <= 3 }
+    }
+}
+
+/// The other one starts `mv`.
+priv fn coming(mut g: Game, mv: u32) {
+    g.men[1].doing = F_MOVE
+    g.men[1].mv = mv
+    g.men[1].t = 0.0
+}
+
+test "a roll gets him out of a charge, with or without a direction, and standing does not" {
+    for x in [-1.0f32, 0.0, 1.0] {
+        let g = bout(DEER, 3.0)
+        coming(mut g, CHARGE)
+        run(mut g, move_of(CHARGE).wind - 0.08)
+        g.hands.x = x
+        tap(mut g, 4)
+        run(mut g, 0.8)
+        assert g.men[0].life == g.men[0].full
+    }
+    let g = bout(DEER, 3.0)
+    coming(mut g, CHARGE)
+    run(mut g, 2.0)
+    assert g.men[0].life < g.men[0].full
+}
+
+test "arms stop a punch, the snow, the snowballs and a charge, which shoves him back" {
+    for mv in [HAYMAKER, STOMP, SNOWBALL, CHARGE] {
+        let g = bout(if mv == SNOWBALL { KIDS } else { DEER }, if mv == HAYMAKER { 1.5 } else { 2.1 })
+        let from = g.men[0].p.z
+        coming(mut g, mv)
+        g.hands.block = true
+        run(mut g, 2.0)
+        assert g.men[0].life < g.men[0].full
+        assert g.men[0].life > g.men[0].full - 8.0
+        if mv == CHARGE { assert g.men[0].p.z < from - 0.6 }
+    }
+}
+
+test "nobody waits for a turn: they hit while he is fighting" {
+    let g = Game.new(0)
+    g.meet(DEER)
+    run(mut g, 4.2)
+    let both = false
+    for k in 0u32..2400 {
+        if k % 30 == 0 { tap(mut g, LEFT) }
+        g.update(1.0 / 60.0)
+        if g.men[0].doing == F_MOVE && g.men[1].doing == F_MOVE { both = true }
+    }
+    assert both
+}
+
+test "a fight always ends, even when Santa just stands there" {
+    for foe in [KIDS, ELVES, DEER] {
+        let g = Game.new(0)
+        g.shuffle(foe.to_u64() * 7919)
+        g.meet(foe)
+        for k in 0u32..400 { if g.phase != P_LOST && g.phase != P_WON { run(mut g, 1.0) } }
+        provide { std.sys.Host } { note("--> doing nothing against $foe: lost after ${g.spent.to_u32()} s") }
+        assert g.phase == P_LOST
+    }
+}
+
+test "left then right lands two, and left twice does not chain" {
+    let g = bout(DEER, 1.2)
+    let full = g.men[1].life
+    // The other one does not see them coming.
+    g.men[1].seen = 1
+    tap(mut g, LEFT)
+    run(mut g, 0.14)
+    g.men[1].seen = 2
+    tap(mut g, RIGHT)
+    run(mut g, 0.35)
+    assert g.men[1].life < full - 7.0
+    assert g.combo == 2
+    assert !Fighter { doing: F_MOVE, mv: LEFT, t: 0.13, ..Fighter.new(SANTA) }.chains(LEFT)
+}
+
+test "holding the button makes it a hook, which hurts more" {
+    let g = bout(DEER, 1.2)
+    let full = g.men[1].life
+    tap(mut g, LEFT)
+    g.hands.left = true
+    run(mut g, 0.6)
+    g.hands.left = false
+    assert g.men[0].mv == HOOK
+    assert g.men[1].life <= full - 10.0
+}
+
+test "a punch from a few steps away runs in and lands, from across the ring it does not" {
+    for far in [3.4f32, 6.8] {
+        let g = bout(ELVES, far)
+        tap(mut g, RIGHT)
+        run(mut g, 0.7)
+        assert (g.men[1].life < g.men[1].full) == (far < 5.0)
+    }
+}
+
+test "arms up take most of it, but not for ever" {
+    let g = bout(DEER, 1.4)
+    g.hands.block = true
+    run(mut g, 0.3)
+    assert g.men[0].doing == F_BLOCK
+    let away = v3(0.0, 0.0, -1.0)
+    assert g.strike(0, HAYMAKER, away, UP)
+    assert g.men[0].life > g.men[0].full - 3.0
+    assert g.men[0].doing == F_BLOCK
+    for i in 0u32..2 { g.strike(0, HAYMAKER, away, UP) }
+    assert g.men[0].doing == F_HURT
+}
+
+test "a roll goes under a punch" {
+    let g = bout(DEER, 1.6)
+    g.hands.x = 1.0
+    tap(mut g, 4)
+    run(mut g, 0.1)
+    assert g.men[0].doing == F_ROLL
+    assert !g.strike(0, HAYMAKER, v3(0.0, 0.0, -1.0), UP)
+    run(mut g, 0.6)
+    assert g.men[0].life == g.men[0].full
+    assert g.men[0].p.x.abs() > 1.0
+}
+
+test "the fifth hit puts them down, every time, Santa steps back, and they get up" {
+    for foe in [KIDS, ELVES, DEER] {
+        let g = bout(foe, 1.4)
+        for round in 0u32..2 {
+            for n in 1u32..=5 {
+                assert !g.men[1].down()
+                g.men[1].safe = 0.0
+                g.men[1].doing = F_FREE
+                assert g.strike(1, LEFT, v3(0.0, 0.0, 1.0), UP)
+            }
+            assert g.men[1].doing == F_FALL
+            // Not while he is down.
+            assert !g.strike(1, HOOK, v3(0.0, 0.0, 1.0), UP)
+            run(mut g, 1.2)
+            assert g.gap() > 2.2
+            run(mut g, 0.8)
+            assert !g.men[1].down()
+        }
+    }
+}
+
+test "whoever goes down is up again within two seconds, nothing to press" {
+    for j in 0u64..2 {
+        let g = bout(DEER, 1.4)
+        g.men[1].tally = 4
+        if j == 0 { g.men[0].life = g.men[0].full * 0.52 }
+        assert g.strike(j, HAYMAKER, v3(0.0, 0.0, if j == 0 { -1.0 } else { 1.0 }), UP)
+        assert g.men[j].down()
+        run(mut g, 2.0)
+        assert !g.men[j].down()
+    }
+}
+
+test "the kids never bleed, never go limp, and end up sitting down" {
+    let g = bout(KIDS, 1.4)
+    g.strike(0, HAYMAKER, v3(0.0, 0.0, -1.0), UP)
+    for i in 0u32..3 { g.strike(1, RIGHT, v3(0.0, 0.0, 1.0), UP) }
+    g.men[1].life = 1.0
+    assert g.strike(1, UPPER, v3(0.0, 0.0, 1.0), UP)
+    for d in g.drops { assert d.kind != 0 }
+    run(mut g, 2.9)
+    assert g.rags.len() == 0
+    assert g.marks.len() == 0
+    assert g.sulks.len() == 2
+    for s in g.sulks { assert s.p.y < 0.6 }
+}
+
+test "everybody else bleeds, on the canvas and not on the crowd, until the next bout" {
+    let g = bout(DEER, 1.4)
+    g.men[1].life = 1.0
+    assert g.strike(1, HOOK, v3(0.0, 0.0, 1.0), UP)
+    run(mut g, 2.9)
+    assert g.rags.len() == 1
+    let n = g.marks.len()
+    assert n > 20 && n <= 170
+    for m in g.marks { assert m.f.p.x * m.f.p.x + m.f.p.z * m.f.p.z < 60.0 }
+    g.meet(DEER)
+    assert g.marks.len() == 0
+}
+
+test "a stack falls into two, and a body keeps its shape" {
+    let g = bout(ELVES, 1.4)
+    g.men[1].life = 1.0
+    assert g.strike(1, HOOK, v3(0.0, 0.0, 1.0), UP)
+    assert g.rags.len() == 2
+    run(mut g, 2.9)
+    for r in g.rags { for l in r.links { assert (r.p[l.a].sub(r.p[l.b]).len() - l.len).abs() < 0.25 } }
+}
+
+test "nobody leaves the ring" {
+    let g = Game.new(1)
+    for k in 0u32..6000 {
+        g.update(1.0 / 60.0)
+        for f in g.men { assert f.p.x.abs() <= EDGE + 0.01 && f.p.z.abs() <= EDGE + 0.01 }
+    }
+}
+
+test "after a win the player says when to go on, and against whom" {
+    let g = bout(ELVES, 1.4)
+    g.men[1].life = 1.0
+    assert g.strike(1, HOOK, v3(0.0, 0.0, 1.0), UP)
+    run(mut g, 9.0)
+    assert g.phase == P_NEXT
+    assert g.foe == ELVES
+    g.next()
+    assert g.foe == DEER
+    assert g.phase == P_INTRO
+}
+
+test "the kids throw presents, and often" {
+    let g = Game.new(0)
+    g.meet(KIDS)
+    run(mut g, 4.2)
+    let storms: u32 = 0
+    let was = false
+    for k in 0u32..1200 {
+        g.men[0].life = g.men[0].full
+        g.update(1.0 / 60.0)
+        let now = g.men[1].doing == F_MOVE && g.men[1].mv == SNOWBALL
+        if now && !was { storms += 1 }
+        was = now
+    }
+    provide { std.sys.Host } { note("--> storms of presents in 20 s: $storms") }
+    assert storms >= 3
+}

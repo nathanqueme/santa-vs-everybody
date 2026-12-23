@@ -1,0 +1,1149 @@
+/// The fight: moves, hits, knockdowns, knockouts, blood and the camera.
+namespace santa
+
+pub const STEP: f32 = 0.008333334
+priv const GRAVITY: f32 = 25.0
+/// The oldest stain goes when a new one comes, so the canvas never drowns.
+priv const MAX_MARKS: u64 = 170
+priv const MAX_DROPS: u64 = 640
+/// Seconds before the judges decide.
+pub const LIMIT: f32 = 150.0
+/// How much their blows hurt.
+priv const MIGHT: [f32; 5] = [1.0, 1.15, 0.9, 1.0, 1.2]
+/// What the special costs, of a meter that holds 1.
+pub const PRICE: f32 = 0.6
+
+pub const S_JUMP: u32 = 0
+pub const S_LAND: u32 = 1
+pub const S_HIT: u32 = 2
+pub const S_FALL: u32 = 3
+pub const S_GIFT: u32 = 4
+pub const S_WIN: u32 = 5
+pub const S_SPLAT: u32 = 7
+pub const S_SWISH: u32 = 9
+pub const S_BELL: u32 = 10
+pub const S_BLOCK: u32 = 12
+pub const S_CROWD: u32 = 13
+pub const S_BOING: u32 = 14
+pub const S_POWER: u32 = 17
+/// Recorded voices: from here, three for each kind of fighter, by what they have to say.
+pub const S_VOICE: u32 = 20
+pub const OUCH: u32 = 0
+pub const DOWN: u32 = 1
+pub const BOAST: u32 = 2
+
+/// What a fighter is doing.
+pub const F_FREE: u32 = 0
+pub const F_BLOCK: u32 = 1
+pub const F_ROLL: u32 = 2
+pub const F_MOVE: u32 = 3
+pub const F_HURT: u32 = 4
+pub const F_FALL: u32 = 5
+pub const F_FLOOR: u32 = 6
+pub const F_RISE: u32 = 7
+pub const F_OUT: u32 = 8
+pub const F_CHEER: u32 = 9
+pub const F_THREAT: u32 = 10
+
+/// Where the evening is.
+pub const P_INTRO: u32 = 1
+pub const P_READY: u32 = 2
+pub const P_FIGHT: u32 = 3
+pub const P_KO: u32 = 4
+pub const P_POSE: u32 = 5
+pub const P_WON: u32 = 6
+pub const P_LOST: u32 = 7
+/// Beaten, and somebody is waiting: the player says when.
+pub const P_NEXT: u32 = 8
+
+pub const LEFT: u32 = 1
+pub const RIGHT: u32 = 2
+pub const HOOK: u32 = 3
+pub const UPPER: u32 = 4
+pub const PRESENT: u32 = 5
+pub const POKE: u32 = 6
+pub const HAYMAKER: u32 = 7
+pub const KICK: u32 = 8
+pub const SNOWBALL: u32 = 9
+pub const CHARGE: u32 = 10
+pub const STOMP: u32 = 11
+pub const QUICK_LEFT: u32 = 12
+pub const QUICK_RIGHT: u32 = 13
+pub const COFFEE: u32 = 14
+
+@derive(Copy)
+pub struct Move {
+    /// Seconds winding up, striking, recovering.
+    pub wind: f32
+    pub act: f32
+    pub rest: f32
+    pub harm: f32
+    pub reach: f32
+    pub push: f32
+    pub stun: f32
+    /// Speed forward as it goes out.
+    pub lunge: f32
+}
+
+pub fn move_of(id: u32) -> Move {
+    match id {
+        1 => Move { wind: 0.08, act: 0.09, rest: 0.17, harm: 4.0, reach: 1.35, push: 1.8, stun: 0.34, lunge: 3.0 }
+        2 => Move { wind: 0.09, act: 0.09, rest: 0.20, harm: 5.0, reach: 1.40, push: 2.2, stun: 0.38, lunge: 3.4 }
+        3 => Move { wind: 0.17, act: 0.10, rest: 0.32, harm: 11.0, reach: 1.30, push: 6.0, stun: 0.70, lunge: 5.0 }
+        4 => Move { wind: 0.17, act: 0.12, rest: 0.36, harm: 12.0, reach: 1.25, push: 4.6, stun: 0.80, lunge: 5.0 }
+        5 => Move { wind: 0.22, act: 0.08, rest: 0.30, harm: 18.0, reach: 0.0, push: 7.0, stun: 0.9, lunge: 0.0 }
+        6 => Move { wind: 0.32, act: 0.09, rest: 0.34, harm: 5.0, reach: 1.30, push: 2.4, stun: 0.28, lunge: 2.6 }
+        7 => Move { wind: 0.72, act: 0.12, rest: 0.62, harm: 15.0, reach: 1.50, push: 6.5, stun: 0.65, lunge: 6.5 }
+        8 => Move { wind: 0.46, act: 0.11, rest: 0.42, harm: 8.0, reach: 1.40, push: 5.0, stun: 0.40, lunge: 3.0 }
+        9 => Move { wind: 0.55, act: 0.08, rest: 0.45, harm: 6.0, reach: 0.0, push: 3.0, stun: 0.36, lunge: 0.0 }
+        10 => Move { wind: 0.90, act: 0.95, rest: 0.60, harm: 16.0, reach: 0.95, push: 8.5, stun: 0.75, lunge: 7.6 }
+        11 => Move { wind: 0.70, act: 0.12, rest: 0.70, harm: 10.0, reach: 0.0, push: 5.0, stun: 0.55, lunge: 0.0 }
+        12 | 13 => Move { wind: 0.17, act: 0.08, rest: 0.09, harm: 4.0, reach: 1.30, push: 1.6, stun: 0.24, lunge: 3.4 }
+        _ => Move { wind: 0.95, act: 0.05, rest: 0.15, harm: 0.0, reach: 0.0, push: 0.0, stun: 0.0, lunge: 0.0 }
+    }
+}
+pub fn heavy(id: u32) -> bool { id == HOOK || id == UPPER || id == PRESENT || id == HAYMAKER || id == CHARGE || id == STOMP }
+
+@derive(Copy)
+pub struct Cue {
+    pub id: u32
+    pub gain: f32
+    pub rate: f32
+}
+
+/// 0 blood, 1 snow, 2 a very small present, 3 a sweet.
+@derive(Copy)
+pub struct Drop {
+    pub kind: u32
+    pub p: V3
+    pub v: V3
+    pub r: f32
+    pub life: f32
+}
+
+/// Blood that has landed. It stays for the whole session, across every bout and retry.
+@derive(Copy)
+pub struct Mark {
+    pub f: Frame
+    pub wide: f32
+    pub long: f32
+}
+
+/// The flash where a blow lands: 0 hard, 1 blocked, 2 stars.
+@derive(Copy)
+pub struct Pop {
+    pub p: V3
+    pub age: f32
+    pub r: f32
+    pub kind: u32
+}
+
+/// Something in flight: a present, a snowball, or a ring of snow running out along the canvas.
+@derive(Copy)
+pub struct Shot {
+    pub id: u32
+    pub from: u64
+    pub p: V3
+    pub v: V3
+    pub age: f32
+}
+
+/// One of the kids after losing: hops down, sits in the snow, sulks. He is fine.
+@derive(Copy)
+pub struct Sulk {
+    pub p: V3
+    pub v: V3
+    pub yaw: f32
+    pub t: f32
+    pub top: bool
+}
+
+@derive(Copy)
+pub struct Fighter {
+    pub kind: u32
+    pub p: V3
+    pub v: V3
+    pub yaw: f32
+    pub life: f32
+    pub full: f32
+    pub doing: u32
+    pub t: f32
+    pub mv: u32
+    /// The move has struck, or thrown what it throws.
+    pub spent: bool
+    pub stun: f32
+    pub low: bool
+    /// How long the punch button has been held into this punch.
+    pub held: f32
+    /// Seconds this punch has spent running in.
+    pub dash: f32
+    /// Throws it with the other hand.
+    pub flip: bool
+    /// Punches in a row, left and right in turn.
+    pub string: u32
+    /// Special meter, and how much more blocking the arms can take.
+    pub juice: f32
+    pub arms: f32
+    /// Hits taken since last standing free.
+    pub taken: u32
+    pub safe: f32
+    pub gait: f32
+    /// Which way the roll goes, and seconds until the next.
+    pub way: V3
+    pub tired: f32
+    pub downs: u32
+    /// Hits taken in this bout. Every fifth puts the opponent on the floor.
+    pub tally: u32
+    pub show: Stance
+    /// How far the head is off its shoulders, so to speak.
+    pub snap: V3
+    pub snapv: V3
+    /// Moves begun, so the other mind decides once about each.
+    pub swings: u32
+    // The computer's head.
+    pub wait: f32
+    pub plan: u32
+    pub side: f32
+    pub seen: u32
+    pub wary: f32
+    pub buzz: f32
+    /// Up with being hit: the next thing is a big one.
+    pub fed: bool
+}
+
+/// What a fighter wants right now: to go right and forward (toward the other), and a move or 0.
+@derive(Copy)
+pub struct Wish {
+    pub x: f32
+    pub y: f32
+    pub block: bool
+    pub roll: bool
+    pub want: u32
+}
+pub const NOTHING: Wish = Wish { x: 0.0, y: 0.0, block: false, roll: false, want: 0 }
+
+/// The player's keys: held ones, and the last thing tapped. 1 left, 2 right, 3 special, 4 roll.
+@derive(Copy)
+pub struct Hands {
+    pub x: f32
+    pub y: f32
+    pub block: bool
+    pub left: bool
+    pub right: bool
+    pub tap: u32
+    pub fresh: f32
+}
+
+pub struct Game {
+    pub arena: Arena
+    /// Santa, then whoever is next.
+    pub men: Vec<Fighter>
+    pub phase: u32
+    pub since: f32
+    /// 1 to 4: the kind of the opponent.
+    pub foe: u32
+    pub winner: u64
+    pub timeup: bool
+    pub clock: f32
+    /// How loud the crowd is, eased, for how it looks.
+    pub noise: f32
+    /// Seconds spent fighting in this run, and bouts lost.
+    pub spent: f32
+    pub lost: u32
+    pub t: f32
+    pub freeze: f32
+    pub shock: f32
+    pub combo: u32
+    pub best: u32
+    pub hands: Hands
+    pub shots: Vec<Shot>
+    pub pops: Vec<Pop>
+    pub rags: Vec<Rag>
+    pub sulks: Vec<Sulk>
+    pub drops: Vec<Drop>
+    pub marks: Vec<Mark>
+    pub oldest: u64
+    pub cues: Vec<Cue>
+    /// How loud the crowd is, 0 to 2.
+    pub cheer: f32
+    pub mood: f32
+    pub eye: V3
+    pub look: V3
+    pub aspect: f32
+    /// The computer plays Santa too; `demo` also hides the score and never ends.
+    pub auto: bool
+    pub demo: bool
+    left: f32
+    seed: u64
+}
+
+pub fn Fighter.new(kind: u32) -> Fighter {
+    let full: f32 = [120.0f32, 340.0, 125.0, 185.0, 240.0][kind.to_u64()]
+    let me = kind == SANTA
+    Fighter {
+        kind, p: v3(0.0, 0.0, if me { -1.6 } else { 1.6 }), v: ZERO, yaw: if me { 0.0 } else { 3.1415927 }, life: full, full, doing: F_FREE, t: 0.0, mv: 0, spent: false
+        stun: 0.0, low: false, held: 0.0, dash: 0.0, flip: false, string: 0, juice: 0.6, arms: 1.0, taken: 0, safe: 0.0, gait: 0.0, way: ZERO, tired: 0.0, downs: 0, tally: 0
+        show: guard_stance(0.0), snap: ZERO, snapv: ZERO, swings: 0, wait: 0.7, plan: 0, side: 1.0, seen: 0, wary: 0.0, buzz: 0.0, fed: false
+    }
+}
+/// The body as it stands now.
+pub fn Fighter.pose(f: Fighter) -> Pose {
+    let p = wear(f.kind, Frame.at(f.p, f.yaw), f.show, f.snap)
+    if f.doing == F_ROLL { p.tumble(f.p, 0.55, f.way, 6.2831855 * clamp01(f.t / ROLL)) }
+    move p
+}
+/// Can be told what to do.
+pub fn Fighter.free(f: Fighter) -> bool { f.doing == F_FREE || f.doing == F_BLOCK }
+pub fn Fighter.down(f: Fighter) -> bool { f.doing == F_FALL || f.doing == F_FLOOR || f.doing == F_RISE }
+/// Half his width.
+priv fn Fighter.girth(f: Fighter) -> f32 { 0.40 * size(f.kind) }
+/// Turns toward `way`, at most so fast.
+priv fn Fighter.turn(mut f: Fighter, way: V3, rate: f32) {
+    let l = Frame.at(ZERO, f.yaw).local(way)
+    f.yaw += std.f32.atan2(l.x, l.z) * ease(rate, STEP)
+}
+/// How long a roll takes.
+pub const ROLL: f32 = 0.42
+
+/// `auto` 0: a player. 1: the demo behind the title. 2: the computer plays a whole run (tests).
+pub fn Game.new(auto: u32) -> Game {
+    let g = Game {
+        arena: Arena.new(), men: [Fighter.new(SANTA), Fighter.new(DEER)], phase: P_READY, since: 0.0, foe: DEER, winner: 0, timeup: false
+        clock: LIMIT, noise: 0.0, spent: 0.0, lost: 0, t: 0.0, freeze: 0.0, shock: 0.0, combo: 0, best: 0, hands: Hands { x: 0.0, y: 0.0, block: false, left: false, right: false, tap: 0, fresh: 0.0 }
+        shots: [], pops: [], rags: [], sulks: [], drops: [], marks: [], oldest: 0, cues: [], cheer: 0.0, mood: 0.0, eye: v3(3.0, 2.0, -6.0), look: v3(0.0, 1.2, 0.0), aspect: 1.6
+        auto: auto > 0, demo: auto == 1, left: 0.0, seed: 20261223
+    }
+    if !g.demo { g.meet(ELVES) }
+    move g
+}
+
+pub fn Game.rnd(mut g: Game) -> f32 {
+    g.seed = g.seed * 48271 % 2147483647
+    (g.seed % 100000).to_f32() / 100000.0
+}
+pub fn Game.shuffle(mut g: Game, seed: u64) { g.seed = 1 + seed % 2147483646 }
+priv fn Game.jitter(mut g: Game, k: f32) -> V3 {
+    let a = g.rnd()
+    let b = g.rnd()
+    let c = g.rnd()
+    v3((a - 0.5) * k, (b - 0.5) * k, (c - 0.5) * k)
+}
+pub fn Game.cue(mut g: Game, id: u32, gain: f32, rate: f32) { g.cues.push(Cue { id, gain, rate }) }
+priv fn Game.go(mut g: Game, phase: u32) {
+    g.phase = phase
+    g.since = 0.0
+}
+/// From fighter `i` to the other one, flat.
+priv fn Game.toward(g: Game, i: u64) -> V3 {
+    let d = g.men[1 - i].p.sub(g.men[i].p)
+    v3(d.x, 0.0, d.z).unit(Frame.at(ZERO, g.men[i].yaw).z)
+}
+pub fn Game.gap(g: Game) -> f32 { g.men[0].p.sub(g.men[1].p).len() }
+
+/// The next opponent climbs in.
+pub fn Game.meet(mut g: Game, foe: u32) {
+    g.foe = foe
+    g.men = [Fighter.new(SANTA), Fighter.new(foe)]
+    g.rags.clear()
+    g.sulks.clear()
+    g.shots.clear()
+    // The canvas is swept between bouts. Nobody bleeds while the kids are there.
+    g.drops.clear()
+    g.marks.clear()
+    g.oldest = 0
+    g.clock = LIMIT
+    g.combo = 0
+    g.timeup = false
+    g.hands.tap = 0
+    g.go(if g.demo { P_READY } else { P_INTRO })
+    if !g.demo {
+        g.men[1].doing = F_THREAT
+        g.voice(1, BOAST, 0.8)
+        g.cue(S_CROWD, 0.6, 1.0)
+    }
+}
+/// Whoever comes after this one.
+pub fn Game.next(mut g: Game) { g.meet(if g.foe == ELVES { DEER } else { KIDS }) }
+/// The whole evening again, starting with `foe`.
+pub fn Game.restart(mut g: Game, foe: u32) {
+    g.spent = 0.0
+    g.lost = 0
+    g.best = 0
+    g.demo = false
+    g.meet(foe)
+}
+/// What each sounds like.
+pub fn Game.voice(mut g: Game, i: u64, what: u32, gain: f32) {
+    g.cue(S_VOICE + g.men[i].kind * 3 + what, gain, 0.97 + 0.06 * g.rnd())
+}
+
+pub fn Game.update(mut g: Game, dt_: f32) {
+    let dt = std.f32.min(dt_, 0.06)
+    g.since += dt
+    g.shock = std.f32.max(0.0, g.shock - dt * 3.0)
+    g.cheer = std.f32.max(0.0, g.cheer - dt * 0.6)
+    g.noise += (clamp01(g.cheer * 0.7) - g.noise) * ease(2.2, dt)
+    if g.freeze > 0.0 {
+        g.freeze -= dt
+    } else {
+        // A knockout is worth seeing slowly.
+        let pace: f32 = if g.phase == P_KO && !g.timeup { if g.since < 1.5 { 0.24 } else { mixf(0.24, 1.0, clamp01((g.since - 1.5) * 2.0)) } } else { 1.0 }
+        g.left += dt * pace
+    }
+    while g.left >= STEP && g.freeze <= 0.0 {
+        g.left -= STEP
+        g.step()
+    }
+    g.direct()
+    g.camera(dt)
+}
+
+/// Moves the evening along.
+priv fn Game.direct(mut g: Game) {
+    if g.phase == P_INTRO && g.since > 3.0 {
+        g.men[1].doing = F_FREE
+        g.go(P_READY)
+    } else if g.phase == P_READY && g.since > 1.0 {
+        g.cue(S_BELL, 0.7, 1.0)
+        g.go(P_FIGHT)
+    } else if g.phase == P_FIGHT && g.clock <= 0.0 {
+        // Out of time: whoever has more left. A tie goes to the man in red.
+        g.timeup = true
+        g.won(if g.men[1].life / g.men[1].full > g.men[0].life / g.men[0].full { 1 } else { 0 })
+        g.cue(S_BELL, 0.7, 0.9)
+    } else if g.phase == P_KO && g.since > 3.0 {
+        let w = g.winner
+        g.men[w].doing = F_CHEER
+        g.men[w].t = 0.0
+        g.go(P_POSE)
+        g.cheer = 2.0
+        g.cue(S_CROWD, 0.9, 1.0)
+        g.voice(w, BOAST, 0.9)
+    } else if g.phase == P_POSE && g.since > 2.2 {
+        if g.demo { g.meet(if g.foe == DEER { ELVES } else { DEER }) } else if g.winner == 1 { g.go(P_LOST) } else if g.foe != KIDS { if g.auto { g.next() } else { g.go(P_NEXT) } } else {
+            g.go(P_WON)
+            g.cheer = 3.0
+            g.cue(S_WIN, 1.0, 1.0)
+        }
+    }
+}
+
+priv fn Game.won(mut g: Game, who: u64) {
+    g.winner = who
+    if who == 1 { g.lost += 1 }
+    g.go(P_KO)
+}
+
+priv fn Game.step(mut g: Game) {
+    g.t += STEP
+    let counting = g.men[0].down() || g.men[1].down()
+    if g.phase == P_FIGHT {
+        if !counting { g.clock -= STEP }
+        g.spent += STEP
+    }
+    g.hands.fresh -= STEP
+    if g.hands.fresh <= 0.0 { g.hands.tap = 0 }
+    for i in 0u64..2 {
+        let w = if g.phase != P_FIGHT { NOTHING } else if i == 1 { g.think() } else if g.auto { g.think_santa() } else { g.read() }
+        g.act(i, w)
+    }
+    g.part()
+    for i in 0u64..2 { g.swing(i) }
+    g.fly()
+    for i in 0u64..2 { g.breathe(i) }
+    if g.phase == P_WON && g.rnd() < 0.10 {
+        let j = g.jitter(8.0)
+        g.drops.push(Drop { kind: 2, p: v3(j.x, 6.5, j.z), v: j.scale(0.1), r: 0.09 + 0.05 * g.rnd(), life: 6.0 })
+    }
+    g.sulk()
+    g.bodies()
+    g.rain()
+    let kept: Vec<Pop> = []
+    for p in g.pops { if p.age < 0.17 { kept.push(Pop { age: p.age + STEP, ..p }) } }
+    g.pops = move kept
+}
+
+/// The player's keys as a wish. Every fourth punch in turn is a big one.
+priv fn Game.read(mut g: Game) -> Wish {
+    let h = g.hands
+    let f = g.men[0]
+    // The other one is on the floor: he steps back by himself and gives room.
+    if g.men[1].down() {
+        g.hands.tap = 0
+        return Wish { x: h.x * 0.5, y: if g.gap() < 3.0 { -1.0 } else { 0.0 }, ..NOTHING }
+    }
+    let want: u32 = if h.tap == 1 { if f.string >= 3 && f.chains(LEFT) { HOOK } else { LEFT } } else if h.tap == 2 { if f.string >= 3 && f.chains(RIGHT) { UPPER } else { RIGHT } } else if h.tap == 3 { PRESENT } else { 0 }
+    // A roll goes where he is heading, or to the side: backwards does not get him out of a charge.
+    let x: f32 = if h.tap == 4 && h.x == 0.0 && h.y == 0.0 { f.side } else { h.x }
+    Wish { x, y: h.y, block: h.block, roll: h.tap == 4, want }
+}
+
+/// May move `b` follow while `f` is still in his last one? Left after right, right after left.
+pub fn Fighter.chains(f: Fighter, b: u32) -> bool {
+    if f.doing != F_MOVE { return false }
+    let m = move_of(f.mv)
+    if f.t < m.wind + m.act * 0.6 { return false }
+    if f.mv == LEFT { return b == RIGHT || b == UPPER || b == PRESENT }
+    if f.mv == RIGHT { return b == LEFT || b == HOOK || b == PRESENT }
+    if f.mv == QUICK_LEFT { return b == QUICK_RIGHT }
+    if f.mv == QUICK_RIGHT { return b == QUICK_LEFT }
+    f.mv <= UPPER && f.spent && b == PRESENT
+}
+
+priv fn Game.act(mut g: Game, i: u64, w: Wish) {
+    let f = g.men[i]
+    let o = g.men[1 - i]
+    if f.doing == F_OUT { return }
+    let to = g.toward(i)
+    f.t += STEP
+    f.safe = std.f32.max(0.0, f.safe - STEP)
+    f.tired = std.f32.max(0.0, f.tired - STEP)
+    f.buzz = std.f32.max(0.0, f.buzz - STEP)
+    if g.phase == P_FIGHT { f.juice = std.f32.min(1.0, f.juice + STEP * 0.03) }
+    if f.doing != F_BLOCK { f.arms = std.f32.min(1.0, f.arms + STEP * 0.25) }
+    let side = to.cross(UP)
+    let go = side.scale(w.x).add(to.scale(w.y))
+    let far_ = go.len()
+    if far_ > 1.0 { go = go.scale(1.0 / far_) }
+    let mine = i == 0 && !g.auto
+
+    // A roll gets out of anything but a blow already going out.
+    let m = move_of(f.mv)
+    let loose = f.free() || (f.doing == F_MOVE && (f.t < m.wind * 0.7 || f.t > m.wind + m.act))
+    if w.roll && loose && f.tired <= 0.0 {
+        f.doing = F_ROLL
+        f.t = 0.0
+        f.way = if far_ > 0.1 { go.unit(to) } else { to.scale(-1.0) }
+        f.tired = ROLL + 0.22
+        if i == 0 { g.hands.tap = 0 }
+        g.cue(S_JUMP, 0.5, 0.95 + 0.1 * g.rnd())
+        g.puff(f.p, 6, 1.6)
+    } else if w.want != 0 && (f.free() || f.chains(w.want)) {
+        if w.want == PRESENT && f.juice < PRICE {
+            if mine {
+                g.hands.tap = 0
+                g.cue(S_BLOCK, 0.4, 1.7)
+            }
+        } else {
+            if w.want == PRESENT { f.juice -= PRICE }
+            f.string = if f.doing == F_MOVE { f.string + 1 } else { 1 }
+            f.doing = F_MOVE
+            f.mv = w.want
+            f.t = 0.0
+            f.held = 0.0
+            f.dash = 0.0
+            f.spent = false
+            f.swings += 1
+            if i == 0 { g.hands.tap = 0 }
+            if w.want == CHARGE { g.voice(i, BOAST, 0.8) }
+        }
+    }
+    let walk: f32 = [3.9f32, 3.2, 3.0, 1.9, 2.9][f.kind.to_u64()] * if f.buzz > 0.0 { 1.9f32 } else { 1.0 }
+    if f.doing == F_FREE || f.doing == F_BLOCK {
+        f.turn(to, 15.0)
+        let slow: f32 = if f.doing == F_BLOCK { 0.42 } else if w.y < 0.0 { 0.85 } else { 1.0 }
+        f.v = f.v.mix(go.scale(walk * slow), ease(16.0, STEP))
+        f.gait += f.v.len() * STEP * 3.4 * if f.v.dot(to) < -0.2 { -1.0f32 } else { 1.0 }
+        if f.t > 0.25 { f.taken = 0 }
+        if w.block && f.doing == F_FREE {
+            f.doing = F_BLOCK
+            f.t = 0.0
+        } else if !w.block && f.doing == F_BLOCK && f.t > 0.12 {
+            f.doing = F_FREE
+            f.t = 0.0
+        }
+    } else if f.doing == F_ROLL {
+        f.v = f.way.scale(if f.t < ROLL * 0.75 { 7.4 } else { 3.0 })
+        f.turn(to, 8.0)
+        if f.t > ROLL {
+            f.doing = F_FREE
+            f.t = 0.0
+            f.show = tuck_stance()
+        }
+    } else if f.doing == F_MOVE {
+        let m = move_of(f.mv)
+        // Aims while winding up, but not at the very end: that is when to step aside.
+        if f.t < m.wind - (if i == 1 { 0.16f32 } else { 0.0 }) || (i == 0 && f.t < m.wind + m.act) { f.turn(to, if i == 0 { 18.0 } else { 9.0 }) }
+        if f.t < m.wind {
+            if mine && f.mv >= LEFT && f.mv <= UPPER && g.gap() > 1.5 && f.dash < 0.32 {
+                // Too far off: the punch brings him in, so punching is always the thing to do.
+                f.v = to.scale(8.5)
+                f.dash += STEP
+                f.t -= STEP
+            } else { f.v = f.v.scale(1.0 - ease(12.0, STEP)) }
+            // Still holding the button: it grows into a hook or an uppercut.
+            if mine && (f.mv == LEFT && g.hands.left || f.mv == RIGHT && g.hands.right) {
+                f.held += STEP
+                if f.held > 0.15 {
+                    f.mv = if f.mv == LEFT { HOOK } else { UPPER }
+                    f.t = 0.03
+                } else if f.t > m.wind - STEP * 2.0 { f.t -= STEP }
+            }
+        } else if f.t < m.wind + STEP * 1.01 {
+            // Lunges as far as it needs to, and no farther.
+            f.v = Frame.at(ZERO, f.yaw).z.scale(m.lunge)
+            // Steps off to the side with each punch, the other way each time.
+            if f.mv == LEFT || f.mv == HOOK { f.v = f.v.add(side.scale(-1.7)) }
+            if f.mv == RIGHT || f.mv == UPPER { f.v = f.v.add(side.scale(1.7)) }
+            if m.harm > 0.0 { g.cue(S_SWISH, 0.2 + 0.03 * m.harm, 1.3 - 0.035 * m.harm) }
+            if f.mv == COFFEE {
+                f.buzz = 3.4
+                f.spent = true
+                g.cue(S_GIFT, 0.6, 1.6)
+            }
+        } else if f.mv == CHARGE && f.t < m.wind + m.act {
+            f.v = Frame.at(ZERO, f.yaw).z.scale(m.lunge)
+            f.gait += STEP * 20.0
+            if g.rnd() < 0.25 { g.puff(f.p, 1, 1.5) }
+            if f.spent { f.t = m.wind + m.act } else if f.p.x.abs() > EDGE - 0.05 || f.p.z.abs() > EDGE - 0.05 {
+                // Into the ropes, and dizzy: help yourself.
+                f.doing = F_HURT
+                f.t = 0.0
+                f.stun = 1.25
+                f.low = false
+                f.v = f.v.scale(-0.4)
+                f.snapv = f.v.scale(-0.8)
+                g.cue(S_BOING, 0.7, 0.8)
+                g.cheer = 1.4
+            }
+        } else { f.v = f.v.scale(1.0 - ease(if f.t < m.wind + m.act { 5.0 } else { 12.0 }, STEP)) }
+        if g.gap() < 0.95 && f.v.dot(to) > 0.0 && f.mv != CHARGE { f.v = f.v.scale(0.8) }
+        if f.t > m.wind + m.act + m.rest {
+            f.doing = F_FREE
+            f.t = 0.0
+        }
+    } else if f.doing == F_HURT {
+        f.v = f.v.scale(1.0 - ease(6.0, STEP))
+        f.turn(to, 5.0)
+        if f.t > f.stun {
+            f.doing = F_FREE
+            f.t = 0.0
+            // Enough of that: covers up and gets a say again.
+            if i == 1 && f.taken >= 3 {
+                f.safe = 0.30
+                f.wait = 0.0
+                f.fed = f.kind != ELVES && g.rnd() < 0.6
+                f.wary = if f.fed { 0.0 } else { 0.5 }
+            }
+        }
+    } else if f.doing == F_FALL {
+        f.v = f.v.scale(1.0 - ease(1.6, STEP))
+        if f.t > 0.42 {
+            f.doing = F_FLOOR
+            f.t = 0.0
+            g.shock = std.f32.max(g.shock, 0.5)
+            g.puff(f.p, 18, 3.0)
+            g.cue(S_LAND, 1.0, 0.8)
+        }
+    } else if f.doing == F_FLOOR {
+        f.v = f.v.scale(1.0 - ease(7.0, STEP))
+        // Down, and up again: nobody waits for a count.
+        if f.t > 0.55 {
+            f.doing = F_RISE
+            f.t = 0.0
+        }
+    } else if f.doing == F_RISE {
+        f.v = ZERO
+        f.turn(to, 10.0)
+        if f.t > 0.40 {
+            f.doing = F_FREE
+            f.t = 0.0
+            f.taken = 0
+            f.safe = 0.7
+            // Gets up swinging, except the elves: they come first.
+            f.fed = i == 1 && f.kind != ELVES
+            f.wait = 0.0
+            f.life = std.f32.min(f.full, f.life + f.full * 0.06)
+        }
+    } else {
+        f.v = f.v.scale(1.0 - ease(9.0, STEP))
+        if f.doing == F_FREE || f.doing == F_CHEER { f.turn(if g.phase == P_WON || g.phase == P_NEXT || g.phase == P_POSE { v3(0.0, 0.0, -1.0) } else { to }, 6.0) }
+    }
+    f.p = f.p.add(f.v.scale(STEP))
+    // The ropes give, a little.
+    let lim = inside(f.p)
+    if lim.x != f.p.x { f.v.x = -0.5 * f.v.x }
+    if lim.z != f.p.z { f.v.z = -0.5 * f.v.z }
+    f.p = lim
+    // The head is on a spring.
+    f.snapv = f.snapv.add(f.snap.scale(-210.0 * STEP)).scale(1.0 - (if stacked(f.kind) { 6.0f32 } else { 13.0 }) * STEP)
+    f.snap = f.snap.add(f.snapv.scale(STEP))
+    let l = f.snap.len()
+    if l > 0.38 { f.snap = f.snap.scale(0.38 / l) }
+    g.men[i] = f
+}
+
+pub fn inside(p: V3) -> V3 { v3(std.f32.clamp(p.x, -EDGE, EDGE), 0.0, std.f32.clamp(p.z, -EDGE, EDGE)) }
+
+/// Two bodies cannot stand in one place.
+priv fn Game.part(mut g: Game) {
+    let a = g.men[0]
+    let b = g.men[1]
+    if a.doing == F_OUT || b.doing == F_OUT || a.doing == F_ROLL || b.doing == F_ROLL { return }
+    // Somebody lying down needs more of it, and does not move over.
+    let flat = a.down() || b.down()
+    let room = if flat { 1.25 } else { a.girth() + b.girth() }
+    let d = g.gap()
+    if d >= room { return }
+    let push = g.toward(0).scale((room - d) * if flat { 0.06f32 } else { 0.5 })
+    if !a.down() { g.men[0].p = inside(a.p.sub(push)) }
+    if !b.down() { g.men[1].p = inside(b.p.add(push)) }
+}
+
+/// Does the move fighter `i` is making land this step?
+priv fn Game.swing(mut g: Game, i: u64) {
+    let f = g.men[i]
+    if f.doing != F_MOVE || f.spent || g.phase != P_FIGHT { return }
+    let m = move_of(f.mv)
+    if f.t < m.wind || f.t > m.wind + m.act || f.mv == COFFEE { return }
+    let k = size(f.kind)
+    let r = Frame.at(f.p, f.yaw)
+    if f.mv == PRESENT || f.mv == SNOWBALL {
+        g.men[i].spent = true
+        // The kids' power: a storm of them.
+        if i == 1 && f.mv == SNOWBALL {
+            for k in 0u32..6 {
+                let j = g.jitter(0.7)
+                let q = k.to_f32()
+                g.shots.push(Shot { id: SNOWBALL, from: 1, p: r.world(v3(j.x, 1.6 + 0.4 * j.y, 0.6 - 0.95 * q)), v: r.z.scale(7.5).add(UP.scale(1.0 + 0.36 * q)), age: 0.0 })
+            }
+            g.cue(S_SWISH, 0.6, 0.8)
+            return
+        }
+        g.shots.push(Shot { id: f.mv, from: i, p: r.world(v3(-0.2, 1.5, 0.7)), v: r.z.scale(if f.mv == PRESENT { 11.0 } else { 7.0 }).add(UP.scale(1.0)), age: 0.0 })
+        return
+    }
+    if f.mv == STOMP {
+        g.men[i].spent = true
+        g.shots.push(Shot { id: STOMP, from: i, p: f.p, v: ZERO, age: 0.0 })
+        g.shock = std.f32.max(g.shock, 0.8)
+        g.puff(f.p, 26, 4.0)
+        g.cue(S_LAND, 1.0, 0.55)
+        return
+    }
+    let o = g.men[1 - i]
+    let l = r.local(o.p)
+    let d = std.f32.sqrt(l.x * l.x + l.z * l.z)
+    if d > m.reach * k + o.girth() * 0.6 || l.z < d * (if f.mv == HOOK || i == 0 { 0.5f32 } else { 0.80 }) { return }
+    let high: f32 = if f.mv == KICK { 1.0 } else if f.mv == UPPER { 1.75 } else { 1.55 }
+    let at = f.p.mix(o.p, 0.78).add(UP.scale(high))
+    if g.strike(1 - i, f.mv, r.z, at) { g.men[i].spent = true }
+}
+
+/// Fighter `j` is hit by `mv` coming along `dir` at `at`. False when it goes through him.
+pub fn Game.strike(mut g: Game, j: u64, mv: u32, dir: V3, at: V3) -> bool {
+    let f = g.men[j]
+    let m = move_of(mv)
+    if f.down() || f.doing >= F_OUT || f.safe > 0.0 || g.phase != P_FIGHT { return false }
+    if f.doing == F_ROLL && f.t < ROLL * 0.88 { return false }
+    let i = 1 - j
+    let big = heavy(mv)
+    let kid = g.foe == KIDS
+    if f.doing == F_BLOCK && Frame.at(ZERO, f.yaw).z.dot(dir) < 0.2 {
+        f.arms -= if mv == SNOWBALL { 0.10f32 } else { m.harm * 0.026 }
+        f.life = std.f32.max(1.0, f.life - m.harm * 0.10)
+        // A charge is stopped too, but it shoves him back.
+        f.v = dir.scale(if mv == CHARGE { 17.0 } else { m.push * 0.7 })
+        f.snapv = f.snapv.add(dir.scale(1.2))
+        g.pops.push(Pop { p: at, age: 0.0, r: 0.5, kind: 1 })
+        g.puff(at, 5, 2.0)
+        g.cue(S_BLOCK, 0.8, 0.9 + 0.2 * g.rnd())
+        g.freeze = 0.045
+        g.shock = std.f32.max(g.shock, 0.2)
+        if f.arms <= 0.0 {
+            // Arms can only take so much.
+            f.arms = 1.0
+            f.doing = F_HURT
+            f.low = false
+            f.t = 0.0
+            f.stun = 0.9
+            g.voice(j, OUCH, 0.7)
+        }
+        g.men[j] = f
+        return true
+    }
+    // Caught winding up: that hurts more.
+    let open = f.doing == F_MOVE && f.t < move_of(f.mv).wind || f.doing == F_HURT && f.stun > 1.2
+    let harm = m.harm * std.f32.max(0.55, 1.0 - 0.06 * f.taken.to_f32()) * if open { 1.3f32 } else { 1.0 } * if j == 0 { MIGHT[g.foe.to_u64()] } else { 1.0f32 }
+    let was = f.life / f.full
+    f.tally += 1
+    let fifth = j == 1 && f.tally % 5 == 0
+    f.life -= harm + if fifth { f.full * 0.07 } else { 0.0f32 }
+    f.taken += 1
+    g.men[i].juice = std.f32.min(1.0, g.men[i].juice + harm * 0.011)
+    f.juice = std.f32.min(1.0, f.juice + harm * 0.009)
+    if j == 1 {
+        g.combo = f.taken
+        g.best = std.num.max(g.best, g.combo)
+    }
+    let k = clamp01(m.harm / 14.0)
+    f.snapv = f.snapv.add(dir.scale(3.0 + 5.0 * k)).add(UP.scale(if mv == UPPER { 4.0 } else { 0.6 }))
+    if mv == HOOK { f.snapv = f.snapv.add(dir.cross(UP).scale(4.0)) }
+    g.pops.push(Pop { p: at, age: 0.0, r: 0.42 + 0.6 * k, kind: if kid { 2 } else { 0 } })
+    if kid { g.sweets(at, 4 + (k * 14.0).to_u32()) } else {
+        g.spray(at, dir.scale(4.0 + 3.0 * k), 12 + (k * 46.0).to_u32(), 2.2 + 2.6 * k)
+        g.cue(S_SPLAT, 0.2 + 0.7 * k, 0.95 + 0.25 * g.rnd())
+    }
+    if kid { g.cue(S_BOING, 0.5 + 0.4 * k, 1.3 - 0.3 * k) }
+    g.cue(S_HIT, if kid { 0.3 } else { 0.55 + 0.45 * k }, 1.25 - 0.4 * k + 0.1 * g.rnd())
+    g.freeze = 0.045 + 0.085 * k
+    g.shock = std.f32.max(g.shock, 0.25 + 0.7 * k)
+    g.cheer = std.f32.min(2.0, g.cheer + 0.3 + k)
+    if big { g.cue(S_CROWD, 0.45, 0.95 + 0.1 * g.rnd()) }
+    if f.life <= 0.0 {
+        f.life = 0.0
+        g.men[j] = f
+        g.knock_out(j, dir, m)
+        return true
+    }
+    // A big blow that is nearly on its way is not stopped by a small one: block it, or roll.
+    if j == 1 && f.kind != ELVES && f.doing == F_MOVE && (f.mv == HAYMAKER || f.mv == CHARGE) && f.t > move_of(f.mv).wind * 0.45 && !big {
+        g.men[j] = f
+        return true
+    }
+    f.t = 0.0
+    f.v = dir.scale(m.push / size(f.kind))
+    f.low = mv == KICK || mv == CHARGE
+    // The computer's stun wears thin as a string goes on, so hammering alone does not hold it.
+    f.stun = m.stun * if j == 1 && !big { std.f32.max(0.45, 1.0 - 0.14 * f.taken.to_f32()) } else { 1.0f32 }
+    // Santa goes down once, past half.
+    let line: f32 = 0.5
+    if fifth || j == 0 && f.downs < 1 && was > line && f.life / f.full <= line {
+        f.doing = F_FALL
+        f.downs += 1
+        f.v = dir.scale(4.6)
+        g.freeze = 0.16
+        g.shock = 1.0
+        g.cheer = 2.0
+        g.voice(j, DOWN, 0.9)
+        g.cue(S_CROWD, 0.9, 1.1)
+    } else {
+        f.doing = F_HURT
+        if big || f.tally % 3 == 1 { g.voice(j, OUCH, if big { 0.8 } else { 0.6 }) }
+        // Not for ever: a big hit buys him room.
+        if big && f.taken > 3 { f.safe = 0.30 }
+    }
+    g.men[j] = f
+    true
+}
+
+priv fn Game.knock_out(mut g: Game, j: u64, dir: V3, m: Move) {
+    let f = g.men[j]
+    let pose = f.pose()
+    g.men[j].doing = F_OUT
+    g.freeze = 0.20
+    g.shock = 1.0
+    g.cheer = 2.4
+    g.cue(S_HIT, 1.0, 0.7)
+    g.cue(S_CROWD, 1.0, 1.0)
+    g.voice(j, DOWN, 1.0)
+    let at = f.p.add(UP.scale(1.4))
+    let v = dir.scale(4.4 + m.push * 0.3).add(UP.scale(5.6))
+    let over_ = UP.cross(dir).scale(5.0)
+    if g.foe == KIDS && j == 0 {
+        g.sweets(at, 60)
+        g.rags.push(Rag.loose(f.kind, pose.a, v, over_))
+    } else if f.kind == KIDS {
+        // The stack comes apart, and that is all that happens to it.
+        g.sweets(at, 60)
+        g.puff(at, 40, 4.0)
+        let side = dir.cross(UP)
+        g.sulks.push(Sulk { p: pose.a[HIPS], v: dir.scale(2.0).add(side.scale(1.5)).add(UP.scale(3.4)), yaw: f.yaw + 0.3, t: 0.0, top: false })
+        g.sulks.push(Sulk { p: pose.b[HIPS], v: dir.scale(3.0).sub(side.scale(1.7)).add(UP.scale(4.6)), yaw: f.yaw - 0.4, t: 0.0, top: true })
+    } else {
+        g.spray(at, dir.scale(5.0), 150, 5.4)
+        g.cue(S_SPLAT, 1.0, 0.75)
+        if f.kind == ELVES {
+            let side = dir.cross(UP)
+            g.rags.push(Rag.loose(5, pose.a, v.scale(0.6).add(side.scale(1.6)), over_))
+            g.rags.push(Rag.loose(2, pose.b, v.sub(side.scale(1.8)), over_.scale(1.6)))
+        } else { g.rags.push(Rag.loose(f.kind, pose.a, v, over_)) }
+    }
+    g.won(1 - j)
+}
+
+/// Presents, snowballs and rings of snow.
+priv fn Game.fly(mut g: Game) {
+    let old = std.mem.take(mut g.shots)
+    let kept: Vec<Shot> = []
+    for q in old {
+        let n = Shot { p: q.p.add(q.v.scale(STEP)), v: if q.id == STOMP { ZERO } else { q.v.sub(UP.scale(3.2 * STEP)) }, age: q.age + STEP, ..q }
+        let o = g.men[1 - q.from]
+        let d = v3(o.p.x - n.p.x, 0.0, o.p.z - n.p.z)
+        if q.id == STOMP {
+            let r = 0.5 + n.age * 5.2
+            for k in 0u32..3 {
+                let a = g.rnd() * 6.2831855
+                let at = n.p.add(v3(r * std.f32.sin(a), 0.0, r * std.f32.cos(a)))
+                if at.x.abs() < RING_HALF && at.z.abs() < RING_HALF { g.puff(at, 1, 2.6) }
+            }
+            if (d.len() - r).abs() < 0.22 && g.strike(1 - q.from, STOMP, d.unit(UP), o.p.add(UP.scale(0.4))) { continue }
+            if n.age < 0.75 { kept.push(n) }
+            continue
+        }
+        if d.len() < o.girth() + 0.28 && n.p.y < 2.3 && g.strike(1 - q.from, n.id, n.v.unit(UP), n.p) {
+            g.burst(n)
+            continue
+        }
+        if n.p.y < 0.08 || n.p.x.abs() > RING_HALF + 1.0 || n.p.z.abs() > RING_HALF + 1.0 {
+            g.burst(n)
+            continue
+        }
+        kept.push(n)
+    }
+    for q in g.shots { kept.push(q) }
+    g.shots = move kept
+}
+priv fn Game.burst(mut g: Game, q: Shot) {
+    if q.id == STOMP { return g.puff(q.p, 18, 3.4) }
+    // The kids throw six at a time: fewer pieces of each, and less noise.
+    let few = q.id == SNOWBALL
+    g.cue(S_GIFT, if few { 0.18 } else { 0.5 }, 1.4)
+    for i in 0u32..(if few { 4 } else { 9 }) {
+        let j = g.jitter(6.0)
+        g.drops.push(Drop { kind: 2, p: q.p, v: v3(j.x, 3.0 + j.y, j.z), r: 0.05 + 0.04 * g.rnd(), life: 3.0 })
+    }
+}
+priv fn Game.sweets(mut g: Game, at: V3, n: u32) {
+    g.puff(at, n / 2, 2.4)
+    for i in 0..n {
+        if g.drops.len() >= MAX_DROPS { return }
+        let j = g.jitter(6.0)
+        g.drops.push(Drop { kind: 3, p: at, v: v3(j.x, 3.2 + j.y, j.z), r: 0.045 + 0.03 * g.rnd(), life: 3.5 })
+    }
+}
+
+/// The kids find somewhere to sit.
+priv fn Game.sulk(mut g: Game) {
+    for i in 0..g.sulks.len() {
+        let s = g.sulks[i]
+        s.t += STEP
+        s.v = s.v.sub(UP.scale(14.0 * STEP))
+        s.p = s.p.add(s.v.scale(STEP))
+        s.p = v3(std.f32.clamp(s.p.x, -EDGE, EDGE), s.p.y, std.f32.clamp(s.p.z, -EDGE, EDGE))
+        if s.p.y < 0.0 {
+            s.p.y = 0.0
+            if s.v.y < -2.0 {
+                g.puff(s.p, 22, 3.0)
+                g.cue(S_BOING, 0.6, 1.1)
+            }
+            s.v = if s.v.y < -2.0 { v3(s.v.x * 0.3, 1.6, s.v.z * 0.3) } else { ZERO }
+        }
+        g.sulks[i] = s
+    }
+}
+
+/// Eases the body toward the stance that suits what it is doing.
+priv fn Game.breathe(mut g: Game, i: u64) {
+    let f = g.men[i]
+    if f.doing == F_OUT { return }
+    let rate: f32 = 13.0
+    let goal = guard_stance(g.t + f.kind.to_f32())
+    if f.doing == F_FREE {
+        if f.v.len() > 0.5 { goal = walk_stance(g.t, f.gait) }
+    } else if f.doing == F_BLOCK {
+        goal = block_stance()
+        rate = 28.0
+    } else if f.doing == F_ROLL {
+        goal = tuck_stance()
+        rate = 26.0
+    } else if f.doing == F_MOVE {
+        let m = move_of(f.mv)
+        if f.t < m.wind {
+            goal = wind_stance(f.mv)
+            if f.flip { goal = goal.flipped() }
+            rate = std.f32.max(3.2 / m.wind, 8.0)
+            // Trembling with it.
+            if m.wind > 0.4 && f.mv != COFFEE { goal.rh.y += 0.05 * std.f32.sin(g.t * 60.0) }
+        } else if f.t < m.wind + m.act + 0.05 {
+            goal = strike_stance(f.mv)
+            if f.flip { goal = goal.flipped() }
+            rate = 60.0
+            if f.mv == CHARGE {
+                goal.rf.z = 0.6 * std.f32.sin(f.gait)
+                goal.lf.z = -0.6 * std.f32.sin(f.gait)
+                if f.kind == ELVES {
+                    // One runs, the other windmills.
+                    goal.lean = 0.35
+                    goal.rh = v3(0.30, 1.40 + 0.5 * std.f32.sin(f.gait), 0.6 + 0.5 * std.f32.cos(f.gait))
+                    goal.lh = v3(-0.30, 1.40 - 0.5 * std.f32.sin(f.gait), 0.6 - 0.5 * std.f32.cos(f.gait))
+                }
+            }
+        } else { rate = 11.0 }
+    } else if f.doing == F_HURT {
+        goal = hurt_stance(f.low)
+        rate = if f.t < 0.12 { 42.0 } else { 9.0 }
+        if f.t > f.stun * 0.7 { goal = guard_stance(g.t) }
+    } else if f.doing == F_FALL {
+        goal = if f.kind == KIDS { sit_stance(g.t) } else { fall_stance() }
+        rate = 14.0
+    } else if f.doing == F_FLOOR {
+        goal = if f.kind == KIDS { sit_stance(g.t) } else { floor_stance() }
+        rate = 24.0
+    } else if f.doing == F_RISE { goal = rise_stance() } else if f.doing == F_CHEER { goal = cheer_stance(g.t) } else if f.doing == F_THREAT { goal = threat_stance(g.t) }
+    f.show = f.show.mix(goal, ease(rate, STEP))
+    g.men[i] = f
+}
+
+pub fn Game.mark(mut g: Game, p: V3, n: V3, along: V3, wide: f32, long: f32) {
+    let f = Frame.along(p.add(n.scale(0.012 + 0.012 * g.rnd())), n, along)
+    let m = Mark { f, wide, long }
+    if g.marks.len() < MAX_MARKS {
+        g.marks.push(m)
+    } else {
+        g.marks[g.oldest] = m
+        g.oldest = (g.oldest + 1) % MAX_MARKS
+    }
+}
+
+pub fn Game.spray(mut g: Game, at: V3, v: V3, n: u32, force: f32) {
+    for i in 0..n {
+        if g.drops.len() >= MAX_DROPS { return }
+        let j = g.jitter(2.0)
+        let k = g.rnd()
+        let u = v.scale(0.35 + 0.6 * k).add(j.scale(force)).add(UP.scale(force * 0.7))
+        let r = 0.026 + 0.074 * g.rnd() * g.rnd()
+        g.drops.push(Drop { kind: 0, p: at.add(j.scale(0.10)), v: u, r, life: 4.0 })
+    }
+}
+/// Loose snow.
+pub fn Game.puff(mut g: Game, at: V3, n: u32, force: f32) {
+    for i in 0..n {
+        if g.drops.len() >= MAX_DROPS { return }
+        let j = g.jitter(2.0)
+        g.drops.push(Drop { kind: 1, p: at.add(v3(j.x * 0.3, 0.08, j.z * 0.3)), v: v3(j.x * force, force * (0.5 + 0.5 * j.y.abs()), j.z * force * 0.6), r: 0.04 + 0.07 * g.rnd(), life: 0.7 })
+    }
+}
+
+priv fn Game.bodies(mut g: Game) {
+    for i in 0..g.rags.len() {
+        g.rags[i].age += STEP
+        g.rags[i].wet = std.f32.max(0.0, g.rags[i].wet - STEP * 0.16)
+        let n = g.rags[i].p.len()
+        for k in 0..n {
+            let p = g.rags[i].p[k]
+            let v = p.sub(g.rags[i].q[k]).scale(0.9992)
+            g.rags[i].q[k] = p
+            g.rags[i].p[k] = p.add(v).add(UP.scale(-GRAVITY * STEP * STEP))
+        }
+        g.rags[i].solve()
+        for k in 0..n { g.rest(i, k) }
+        if g.rags[i].wet > 0.35 && g.foe != KIDS && g.rnd() < 0.14 {
+            let at = g.rags[i].p[1]
+            let v = at.sub(g.rags[i].q[1]).scale(1.0 / STEP)
+            g.spray(at, v, 1, 0.8)
+        }
+    }
+}
+
+/// One point of one body against the roof.
+priv fn Game.rest(mut g: Game, i: u64, k: u64) {
+    let big = if g.rags[i].who == 2 || g.rags[i].who == 5 { HALF } else { 1.0f32 }
+    let r = big * if k < 2 { 0.28f32 } else if k == 2 { 0.22 } else { 0.11 }
+    for j in 0..g.arena.solid.len() {
+        let p = g.rags[i].p[k]
+        let c = touch(g.arena.solid[j], p, r)
+        if !c.hit { continue }
+        let v = p.sub(g.rags[i].q[k])
+        let vn = v.dot(c.n)
+        let slide = v.sub(c.n.scale(vn))
+        let out = p.add(c.n.scale(c.deep))
+        g.rags[i].p[k] = out
+        g.rags[i].q[k] = out.sub(slide.scale(0.93)).add(c.n.scale(std.f32.min(vn, 0.0) * 0.28))
+        let hard = -vn / STEP
+        if hard > 3.0 && g.rags[i].wet > 0.05 && g.foe != KIDS {
+            let wide = std.f32.min(0.14 + hard * 0.03, 0.55)
+            let at = out.sub(c.n.scale(r))
+            let long = wide * (0.8 + 0.8 * g.rnd())
+            g.mark(at, c.n, slide.unit(UP), wide, long)
+            if hard > 5.0 && k < 3 {
+                g.spray(at, slide.scale(1.0 / STEP), 5, 2.0)
+                g.shock = std.f32.max(g.shock, 0.4)
+                g.cue(S_SPLAT, clamp01(hard * 0.05), 0.8 + 0.4 * g.rnd())
+                g.cue(S_LAND, clamp01(hard * 0.06), 0.8)
+            }
+        }
+    }
+}
+
+priv fn Game.rain(mut g: Game) {
+    let old = std.mem.take(mut g.drops)
+    let kept: Vec<Drop> = Vec.with_capacity(old.len())
+    for d in old {
+        // Nothing red reaches the people watching.
+        if d.kind == 0 && d.p.x * d.p.x + d.p.z * d.p.z > 49.0 { continue }
+        let n = Drop { v: d.v.add(UP.scale(-GRAVITY * STEP * if d.kind == 0 || d.kind == 3 { 0.8f32 } else { 0.45 })), life: d.life - STEP, ..d }
+        n.p = d.p.add(n.v.scale(STEP))
+        let gone = n.life <= 0.0
+        for j in 0..g.arena.solid.len() {
+            if gone { break }
+            let c = touch(g.arena.solid[j], n.p, d.r)
+            if !c.hit { continue }
+            if d.kind >= 2 {
+                n.p = n.p.add(c.n.scale(c.deep))
+                n.v = v3(n.v.x * 0.6, n.v.y.abs() * 0.35, n.v.z * 0.6)
+                continue
+            }
+            if d.kind == 0 && g.rnd() < 0.4 {
+                let wide = d.r * (2.6 + 2.8 * g.rnd())
+                let speed = n.v.sub(c.n.scale(n.v.dot(c.n))).len()
+                g.mark(n.p.add(c.n.scale(c.deep - d.r)), c.n, n.v, wide, wide * (1.0 + 0.12 * speed))
+            }
+            gone = true
+        }
+        if !gone { kept.push(n) }
+    }
+    for d in g.drops { kept.push(d) }
+    g.drops = move kept
+}
+
+/// Half the height the lens takes in, one unit away.
+pub const LENS: f32 = 0.50
+
+/// Behind Santa's right shoulder, looking past him at the other one.
+priv fn Game.camera(mut g: Game, dt: f32) {
+    let a = g.men[0]
+    let b = g.men[1]
+    let to = g.toward(0)
+    let side = to.cross(UP)
+    let gap = g.gap()
+    // A tall screen sees less to the sides, so stand back.
+    let tall: f32 = if g.aspect < 1.0 { 1.30 } else { 1.0 }
+    let rate: f32 = 7.0
+    let look = a.p.mix(b.p, 0.62 + 0.3 / std.f32.max(gap, 1.0)).add(side.scale(if g.aspect < 1.0 { 0.0 } else { 0.12 })).add(UP.scale(1.22))
+    let eye = a.p.sub(to.scale(2.5 * tall)).add(side.scale(if g.aspect < 1.0 { 1.2 } else { 2.55 })).add(UP.scale(2.05 * tall))
+    let mid = a.p.mix(b.p, 0.5)
+    if g.demo && g.phase < P_KO {
+        // Behind the title: round and round.
+        let u = g.t * 0.14
+        let r = std.f32.max(4.6 + gap * 0.5, 3.0 / std.f32.min(g.aspect, 1.4))
+        look = mid.add(UP.scale(1.6))
+        eye = mid.add(v3(r * std.f32.sin(u), 1.9, -r * std.f32.cos(u)))
+        rate = 3.0
+    } else if g.phase == P_INTRO && g.since < 2.2 {
+        look = b.p.add(UP.scale(1.25 * size(b.kind) * size(b.kind)))
+        eye = b.p.sub(to.scale(2.45 * tall * size(b.kind))).add(side.scale(1.7 - 0.35 * g.since)).add(UP.scale(1.25))
+        rate = 9.0
+    } else if a.down() {
+        look = a.p.add(UP.scale(0.4)).mix(b.p.add(UP.scale(1.2)), 0.35)
+        eye = a.p.sub(to.scale(2.6 * tall)).add(side.scale(1.5)).add(UP.scale(1.7))
+        rate = 4.0
+    } else if g.phase == P_KO && !g.timeup {
+        let q = if g.rags.len() > 0 { g.rags[g.rags.len() - 1].p[0] } else if g.sulks.len() > 0 { g.sulks[1].p.mix(g.sulks[0].p, 0.5) } else { mid }
+        let w = g.men[g.winner].p
+        look = v3(q.x, std.f32.clamp(q.y, 0.35, 2.0), q.z).mix(w.add(UP.scale(1.1)), 0.30)
+        eye = look.add(side.scale(3.9 * tall)).sub(to.scale(1.3)).add(UP.scale(0.9))
+        rate = 3.0
+    } else if g.phase == P_POSE || g.phase == P_WON || g.phase == P_NEXT || g.phase == P_LOST {
+        let w = g.men[g.winner].p
+        let u = 0.5 * std.f32.sin(g.since * 0.4)
+        let r = 3.9 * tall
+        look = w.add(UP.scale(1.15))
+        eye = w.add(v3(r * std.f32.sin(u), 1.6, -r * std.f32.cos(u)))
+        rate = 3.0
+    }
+    // Never in among the crowd.
+    eye = v3(std.f32.clamp(eye.x, -7.4, 7.4), std.f32.max(eye.y, 0.5), std.f32.clamp(eye.z, -7.4, 7.4))
+    g.eye = g.eye.mix(eye, ease(rate, dt))
+    g.look = g.look.mix(look, ease(rate * 1.4, dt))
+}
