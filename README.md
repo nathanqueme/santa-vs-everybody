@@ -27,7 +27,7 @@ Big blows come with a big wind-up, and light punches do not stop them. Block, or
 
 ## What Blood does
 
-The fighters and their poses, the hits, the ragdolls, the blood, the computer's side, every 3D model, the crowd, the camera, the sound effects and the music in the lobby are Blood, compiled to WebAssembly. There are no image or model files, and the only sound files are the voices, made with ElevenLabs. `web/host.js` does what only a browser can: WebGL calls, playing sound, reading keys, writing the score. `web/intro.js` stages the scene before each level, `web/replay.js` makes the two videos. `web/glsl` holds the shaders.
+The fighters and their poses, the hits, the ragdolls, the blood, the computer's side, every 3D model, the crowd, the camera, the sound effects and the music in the lobby are Blood, compiled to WebAssembly. The game uses no image or model files, and the only sound files are the voices, made with ElevenLabs. `web/host.js` does what only a browser can: WebGL calls, playing sound, reading keys, writing the score. `web/intro.js` stages the scene before each level, `web/replay.js` makes the two videos. `web/glsl` holds the shaders.
 
 | | |
 |---|---|
