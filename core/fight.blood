@@ -275,6 +275,8 @@ pub struct Game {
     pub demo: bool
     left: f32
     seed: u64
+    /// Knockouts so far: no two in a row look the same.
+    thrown: u32
 }
 
 pub fn Fighter.new(kind: u32) -> Fighter {
@@ -311,7 +313,7 @@ pub fn Game.new(auto: u32) -> Game {
         arena: Arena.new(), men: [Fighter.new(SANTA), Fighter.new(DEER)], phase: P_READY, since: 0.0, foe: DEER, winner: 0, timeup: false
         clock: LIMIT, noise: 0.0, spent: 0.0, lost: 0, t: 0.0, freeze: 0.0, shock: 0.0, combo: 0, best: 0, hands: Hands { x: 0.0, y: 0.0, block: false, left: false, right: false, tap: 0, fresh: 0.0 }
         shots: [], pops: [], rags: [], sulks: [], drops: [], marks: [], oldest: 0, cues: [], cheer: 0.0, mood: 0.0, eye: v3(3.0, 2.0, -6.0), look: v3(0.0, 1.2, 0.0), aspect: 1.6
-        auto: auto > 0, demo: auto == 1, left: 0.0, seed: 20261223
+        auto: auto > 0, demo: auto == 1, left: 0.0, seed: 20261223, thrown: 0
     }
     if !g.demo { g.meet(ELVES) }
     move g
@@ -387,7 +389,7 @@ pub fn Game.update(mut g: Game, dt_: f32) {
         g.freeze -= dt
     } else {
         // A knockout is worth seeing slowly.
-        let pace: f32 = if g.phase == P_KO && !g.timeup { if g.since < 1.5 { 0.24 } else { mixf(0.24, 1.0, clamp01((g.since - 1.5) * 2.0)) } } else { 1.0 }
+        let pace: f32 = if g.phase == P_KO && !g.timeup { if g.since < 0.6 { 0.28 } else { mixf(0.28, 1.0, clamp01((g.since - 0.6) * 2.5)) } } else { 1.0 }
         g.left += dt * pace
     }
     while g.left >= STEP && g.freeze <= 0.0 {
@@ -411,7 +413,7 @@ priv fn Game.direct(mut g: Game) {
         g.timeup = true
         g.won(if g.men[1].life / g.men[1].full > g.men[0].life / g.men[0].full { 1 } else { 0 })
         g.cue(S_BELL, 0.7, 0.9)
-    } else if g.phase == P_KO && g.since > 3.0 {
+    } else if g.phase == P_KO && g.since > 2.2 {
         let w = g.winner
         g.men[w].doing = F_CHEER
         g.men[w].t = 0.0
@@ -838,28 +840,48 @@ priv fn Game.knock_out(mut g: Game, j: u64, dir: V3, m: Move) {
     g.cue(S_CROWD, 1.0, 1.0)
     g.voice(j, DOWN, 1.0)
     let at = f.p.add(UP.scale(1.4))
-    let v = dir.scale(4.4 + m.push * 0.3).add(UP.scale(5.6))
-    let over_ = UP.cross(dir).scale(5.0)
+    // Over the ropes, high over them, or into them and back.
+    let way = g.thrown % 3
+    if f.kind != KIDS { g.thrown += 1 }
+    let side = dir.cross(UP)
+    let lean = if way == 1 { dir.add(side.scale(0.45)).unit(dir) } else { dir }
+    let v = if way == 2 { dir.scale(12.0).add(UP.scale(3.2)) } else { lob(f.p, lean, if way == 1 { 12.6 } else { 9.8 }) }
+    let over_ = UP.cross(dir).scale(if way == 1 { 8.0 } else { 5.5 })
     if g.foe == KIDS && j == 0 {
         g.sweets(at, 60)
-        g.rags.push(Rag.loose(f.kind, pose.a, v, over_))
+        g.toss(f.kind, pose.a, v, over_, way != 2)
     } else if f.kind == KIDS {
         // The stack comes apart, and that is all that happens to it.
         g.sweets(at, 60)
         g.puff(at, 40, 4.0)
-        let side = dir.cross(UP)
-        g.sulks.push(Sulk { p: pose.a[HIPS], v: dir.scale(2.0).add(side.scale(1.5)).add(UP.scale(3.4)), yaw: f.yaw + 0.3, t: 0.0, top: false })
-        g.sulks.push(Sulk { p: pose.b[HIPS], v: dir.scale(3.0).sub(side.scale(1.7)).add(UP.scale(4.6)), yaw: f.yaw - 0.4, t: 0.0, top: true })
+        g.sulks.push(Sulk { p: pose.a[HIPS], v: dir.scale(4.0).add(side.scale(2.4)).add(UP.scale(4.4)), yaw: f.yaw + 0.3, t: 0.0, top: false })
+        g.sulks.push(Sulk { p: pose.b[HIPS], v: dir.scale(4.8).sub(side.scale(1.9)).add(UP.scale(7.0)), yaw: f.yaw - 0.4, t: 0.0, top: true })
     } else {
         g.spray(at, dir.scale(5.0), 150, 5.4)
         g.cue(S_SPLAT, 1.0, 0.75)
         if f.kind == ELVES {
-            let side = dir.cross(UP)
-            g.rags.push(Rag.loose(5, pose.a, v.scale(0.6).add(side.scale(1.6)), over_))
-            g.rags.push(Rag.loose(2, pose.b, v.sub(side.scale(1.8)), over_.scale(1.6)))
-        } else { g.rags.push(Rag.loose(f.kind, pose.a, v, over_)) }
+            // One goes over, the other finds out what the ropes are for; or both go, each his own way.
+            let apart = dir.sub(side.scale(0.40)).unit(dir)
+            if way == 1 { g.toss(5, pose.a, lob(f.p, apart, 9.8), over_, true) } else { g.toss(5, pose.a, dir.scale(9.0).add(side.scale(2.6)).add(UP.scale(3.4)), over_, false) }
+            g.toss(2, pose.b, if way == 2 { lob(f.p, apart, 9.8) } else { v }, over_.scale(1.5), true)
+        } else { g.toss(f.kind, pose.a, v, over_, way != 2) }
     }
     g.won(1 - j)
+}
+
+priv fn Game.toss(mut g: Game, who: u32, pose: Vec<V3>, v: V3, spin: V3, flies: bool) {
+    let r = Rag.loose(who, pose, v, spin)
+    r.flies = flies
+    g.rags.push(move r)
+}
+/// The throw that takes a body from `p` over the ropes, flat way `dir`, up at `rise`, down on the snow just past them.
+priv fn lob(p: V3, dir: V3, rise: f32) -> V3 {
+    let dx = if dir.x.abs() < 0.001 { 99.0f32 } else { ((if dir.x > 0.0 { RING_HALF } else { -RING_HALF }) - p.x) / dir.x }
+    let dz = if dir.z.abs() < 0.001 { 99.0f32 } else { ((if dir.z > 0.0 { RING_HALF } else { -RING_HALF }) - p.z) / dir.z }
+    let far = std.f32.max(std.f32.min(dx, dz), 0.5)
+    let up = rise + 0.5 * std.f32.max(far - 4.5, 0.0)
+    let air = (up + std.f32.sqrt(up * up + 2.0 * GRAVITY * 1.7)) / GRAVITY
+    dir.scale((far + 1.9) / air).add(UP.scale(up))
 }
 
 /// Presents, snowballs and rings of snow.
@@ -1027,13 +1049,42 @@ priv fn Game.bodies(mut g: Game) {
             g.rags[i].p[k] = p.add(v).add(UP.scale(-GRAVITY * STEP * STEP))
         }
         g.rags[i].solve()
-        for k in 0..n { g.rest(i, k) }
+        for k in 0..n {
+            g.rest(i, k)
+            g.fence(i, k)
+        }
         if g.rags[i].wet > 0.35 && g.foe != KIDS && g.rnd() < 0.14 {
             let at = g.rags[i].p[1]
             let v = at.sub(g.rags[i].q[1]).scale(1.0 / STEP)
             g.spray(at, v, 1, 0.8)
         }
     }
+}
+
+/// One point of one body against the ropes, which give it back, and against the front of the stands.
+priv fn Game.fence(mut g: Game, i: u64, k: u64) {
+    let p = g.rags[i].p[k]
+    let q = g.rags[i].q[k]
+    let low = !g.rags[i].flies && p.y < 1.5
+    let x = bound(p.x, q.x, low)
+    let z = bound(p.z, q.z, low)
+    if !x.2 && !z.2 { return }
+    g.rags[i].p[k] = v3(x.0, p.y, z.0)
+    g.rags[i].q[k] = v3(x.1, q.y, z.1)
+    let hard = p.sub(q).len() / STEP
+    if k == CHEST && hard > 4.0 {
+        g.shock = std.f32.max(g.shock, 0.7)
+        g.cue(S_BOING, 0.7, 0.7)
+        g.cue(S_CROWD, 0.5, 1.1)
+    }
+}
+/// Along one axis: where the point is now, where it was, and whether something stopped it.
+priv fn bound(p: f32, q: f32, ropes: bool) -> (f32, f32, bool) {
+    let rope = RING_HALF - 0.12
+    let wall = if ropes && q.abs() <= rope + 0.02 { rope } else { 8.1f32 }
+    if p.abs() <= wall { return (p, q, false) }
+    let at = if p > 0.0 { wall } else { -wall }
+    (at, at + (p - q) * if wall < 8.0 { 0.62f32 } else { 0.2 }, true)
 }
 
 /// One point of one body against the roof.
@@ -1051,11 +1102,18 @@ priv fn Game.rest(mut g: Game, i: u64, k: u64) {
         g.rags[i].p[k] = out
         g.rags[i].q[k] = out.sub(slide.scale(0.93)).add(c.n.scale(std.f32.min(vn, 0.0) * 0.28))
         let hard = -vn / STEP
+        if hard > 6.0 && k < 2 && out.y < -0.3 {
+            // Into the deep snow outside: seen from the ring even when he is not.
+            g.puff(out, 34, 6.5)
+            g.cue(S_LAND, 0.8, 0.7)
+            g.cue(S_CROWD, 0.6, 1.15)
+        }
         if hard > 3.0 && g.rags[i].wet > 0.05 && g.foe != KIDS {
             let wide = std.f32.min(0.14 + hard * 0.03, 0.55)
             let at = out.sub(c.n.scale(r))
             let long = wide * (0.8 + 0.8 * g.rnd())
-            g.mark(at, c.n, slide.unit(UP), wide, long)
+            // Nor does a body leave anything red by the stands.
+            if at.x * at.x + at.z * at.z < 49.0 { g.mark(at, c.n, slide.unit(UP), wide, long) }
             if hard > 5.0 && k < 3 {
                 g.spray(at, slide.scale(1.0 / STEP), 5, 2.0)
                 g.shock = std.f32.max(g.shock, 0.4)
@@ -1134,6 +1192,15 @@ priv fn Game.camera(mut g: Game, dt: f32) {
         look = v3(q.x, std.f32.clamp(q.y, 0.35, 2.0), q.z).mix(w.add(UP.scale(1.1)), 0.30)
         eye = look.add(side.scale(3.9 * tall)).sub(to.scale(1.3)).add(UP.scale(0.9))
         rate = 3.0
+        if g.rags.len() > 0 {
+            // After the body, from inside the ring, so the ropes it clears are in the picture.
+            let d = v3(q.x - w.x, 0.0, q.z - w.z)
+            let go_ = d.unit(to)
+            let far = d.len()
+            look = v3(q.x, std.f32.clamp(q.y, 0.2, 3.6), q.z).mix(w.add(UP.scale(1.2)), 0.16)
+            eye = w.add(go_.scale(0.36 * far - 2.1 * tall)).add(go_.cross(UP).scale(2.3 * tall)).add(UP.scale(1.55))
+            rate = 5.0
+        }
     } else if g.phase == P_POSE || g.phase == P_WON || g.phase == P_NEXT || g.phase == P_LOST {
         let w = g.men[g.winner].p
         let u = 0.5 * std.f32.sin(g.since * 0.4)

@@ -18,6 +18,8 @@ pub struct Rag {
     pub age: f32
     /// Still leaking.
     pub wet: f32
+    /// Thrown clear over the ropes, so they do not stop him.
+    pub flies: bool
 }
 
 pub const HIPS: u64 = 0
@@ -32,7 +34,7 @@ priv const DEER_STICKS: [(u64, u64); 20] = [(0, 1), (1, 2), (0, 2), (2, 11), (1,
 
 /// Lets a posed body go with velocity `v`, tumbling.
 pub fn Rag.loose(who: u32, pose: Vec<V3>, v: V3, spin: V3) -> Rag {
-    let r = Rag { who, p: pose.clone(), q: pose.clone(), links: [], age: 0.0, wet: 1.0 }
+    let r = Rag { who, p: pose.clone(), q: pose.clone(), links: [], age: 0.0, wet: 1.0, flies: false }
     let mid = pose[0].mix(pose[1], 0.5)
     for i in 0..r.p.len() {
         let u = v.add(spin.cross(r.p[i].sub(mid)))

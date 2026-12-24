@@ -244,7 +244,33 @@ test "a stack falls into two, and a body keeps its shape" {
     for r in g.rags { for l in r.links { assert (r.p[l.a].sub(r.p[l.b]).len() - l.len).abs() < 0.25 } }
 }
 
-test "nobody leaves the ring" {
+test "a knocked out body goes over the ropes, or into them, and never among the people" {
+    for foe in [ELVES, DEER] {
+        let g = bout(foe, 1.4)
+        let over_: u32 = 0
+        for k in 0u32..3 {
+            g.rags.clear()
+            calm(mut g, 1.4)
+            g.phase = P_FIGHT
+            g.men[1].life = 1.0
+            assert g.strike(1, HOOK, v3(0.0, 0.0, 1.0), UP)
+            let top: f32 = 0.0
+            for t in 0u32..140 {
+                g.update(1.0 / 60.0)
+                for r in g.rags {
+                    if r.p[HIPS].z > 4.4 && r.p[HIPS].z < 5.4 { top = std.f32.max(top, r.p[HIPS].y) }
+                    for p in r.p { assert p.x.abs() < 8.6 && p.z.abs() < 8.6 }
+                }
+            }
+            let last = g.rags[g.rags.len() - 1].p[HIPS]
+            provide { std.sys.Host } { note("--> foe $foe, throw $k: ends at ${last.x}, ${last.y}, ${last.z}, passed the ropes at $top") }
+            if last.z > 5.2 && last.y < 0.0 && top > 1.4 { over_ += 1 }
+        }
+        assert over_ >= 2
+    }
+}
+
+test "nobody in a fight leaves the ring" {
     let g = Game.new(1)
     for k in 0u32..6000 {
         g.update(1.0 / 60.0)
