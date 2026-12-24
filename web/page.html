@@ -28,6 +28,21 @@
   #big { font-size: clamp(48px, 11vw, 138px); line-height: .9; font-weight: 800; letter-spacing: -.045em; animation: in .22s cubic-bezier(.2, 1.4, .4, 1); } #small { font-size: clamp(16px, 2.1vw, 23px); margin-top: 12px; }
   #say.name, #say.low { top: auto; bottom: 21vh; } #say.name #big, #say.low #big { font-size: clamp(42px, 8vw, 100px); }
   @keyframes in { from { transform: scale(1.7); opacity: 0; } }
+  .foes .go { display: inline-flex; align-items: center; gap: 10px; } .foes .go svg { width: 1.15em; height: 1.15em; flex: none; }
+  .by { display: inline-flex; align-items: center; gap: 8px; color: #fff; text-decoration: none; font-size: 14px; background: #14214a80; border-radius: 99px; padding: 5px 15px 5px 5px; pointer-events: auto; white-space: nowrap; } .by:hover { background: #14214ad0; } .by img { width: 28px; height: 28px; border-radius: 50%; display: block; } .by:focus-visible { outline: 3px solid #fff; outline-offset: 3px; } #menu .by { background: #ffffff1c; margin-top: 4px; }
+  #clips { display: flex; gap: 14px; justify-content: center; margin-bottom: 6px; } #clips div { position: relative; animation: up .4s cubic-bezier(.2, 1.3, .4, 1); } #clips video, #clips canvas { display: block; height: clamp(140px, 27vh, 270px); max-width: 42vw; border-radius: 14px; background: #14214a; object-fit: cover; box-shadow: 0 6px 22px #14214a66; border: 3px solid #fff; box-sizing: border-box; }
+  #clips button { pointer-events: auto; position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 13px; font-weight: 800; padding: 6px 11px; border-radius: 99px; background: #14214ae0; } #clips button:disabled { opacity: .55; cursor: default; } #clips button:not(:disabled):hover { background: #c51414; } #clips svg { width: 15px; height: 15px; }
+  /* Bottom left, across from the menu; gone while anybody is fighting. */
+  .corner { position: fixed; left: 18px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 3; transition: opacity .3s; } .play:not(.over) .corner, .show .corner, .paused .corner { opacity: 0; visibility: hidden; }
+  @media (max-width: 660px) { .corner { left: 14px; } #title { padding-bottom: 84px; } }
+  @media (max-width: 1100px) { #end { padding-bottom: 84px; } }
+  /* Before a level: bars like a film's, and who it is. */
+  #bars { position: fixed; inset: 0; pointer-events: none; } #bars::before, #bars::after { content: ""; position: absolute; left: 0; right: 0; height: 0; background: #0a0e22; transition: height .45s; } #bars::before { top: 0; } #bars::after { bottom: 0; } .show #bars::before, .show #bars::after { height: 7vh; }
+  .show .hud, .show #open { opacity: 0; pointer-events: none; }
+  #intro { position: fixed; left: 0; right: 0; bottom: 9.5vh; text-align: center; pointer-events: none; opacity: 0; text-shadow: 0 3px 22px #14214abb; } .show #intro.on { opacity: 1; }
+  #name { font-size: clamp(46px, 9vw, 116px); line-height: .92; font-weight: 800; letter-spacing: -.045em; } #kick { font-size: clamp(17px, 2.3vw, 27px); font-weight: 800; margin-bottom: 6px; } #intro.up { animation: up .45s cubic-bezier(.2, 1.3, .4, 1); }
+  .finale #name { color: #e01818; text-shadow: 0 0 2px #fff, 2px 0 #fff, -2px 0 #fff, 0 2px #fff, 0 -2px #fff, 1.5px 1.5px #fff, -1.5px 1.5px #fff, 1.5px -1.5px #fff, -1.5px -1.5px #fff, 0 5px 22px #14214acc; } .finale #kick { font-size: clamp(22px, 3.4vw, 42px); } .finale #intro { bottom: 12vh; } .finale #intro.slam #name { color: #fff; text-shadow: 0 3px 22px #14214abb; font-size: clamp(64px, 11.5vw, 170px); animation: slam .38s cubic-bezier(.2, 1.2, .4, 1); } .finale #intro.slam #kick { color: #e01818; text-shadow: 0 0 2px #fff, 2px 0 #fff, -2px 0 #fff, 0 2px #fff, 0 -2px #fff, 1.5px 1.5px #fff, -1.5px 1.5px #fff, 1.5px -1.5px #fff, -1.5px -1.5px #fff, 0 5px 22px #14214acc; }
+  @keyframes up { from { transform: translateY(40px); opacity: 0; } } @keyframes slam { from { transform: scale(1.8); opacity: 0; } }
   .card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; box-sizing: border-box; padding: max(5vh, 26px) 20px max(5vh, 32px); text-align: center; text-shadow: 0 2px 18px #14214a99; transition: opacity .4s; pointer-events: none; }
   h1 { margin: 0; font-size: clamp(50px, 9vw, 132px); line-height: .84; font-weight: 800; letter-spacing: -.05em; }
   .card p { margin: 0 0 18px; font-size: clamp(16px, 2vw, 21px); }
@@ -45,7 +60,7 @@
   .keys p { flex: 1; display: flex; gap: 6px; align-items: center; justify-content: center; margin: 0 0 12px; } .keys p kbd { min-width: 38px; height: 38px; line-height: 38px; padding: 0 8px; border-radius: 9px; background: #fff; color: #14214a; font-size: 17px; font-weight: 800; box-shadow: 0 4px 0 #a9b4d6; } .keys .wide { min-width: 84px; }
   .keys .pad { display: grid; grid-template-columns: repeat(3, 32px); gap: 6px 5px; } .keys .pad kbd { min-width: 0; height: 30px; line-height: 30px; padding: 0; font-size: 15px; } .keys .pad kbd:first-child { grid-column: 2; } .keys .pad kbd:nth-child(2) { grid-column: 1; }
   .keys i { font-style: normal; font-size: 13px; font-weight: 500; opacity: .7; margin-top: 3px; white-space: nowrap; } .keys i kbd { background: none; padding: 0 1px; min-width: 0; border-radius: 0; }
-  .paused .card, .paused #say, .paused #combo { visibility: hidden; } @media (pointer: coarse) { .keys { display: none; } } @media (max-width: 660px) { .keys { flex-wrap: wrap; justify-content: center; } }
+  .paused .card, .paused #intro, .paused #say, .paused #combo { visibility: hidden; } @media (pointer: coarse) { .keys { display: none; } } @media (max-width: 660px) { .keys { flex-wrap: wrap; justify-content: center; } }
   #act { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: none; align-items: center; justify-content: center; gap: 12px; pointer-events: none; } .fighting #act { display: flex; } .paused #act { display: none; }
   #act button { pointer-events: auto; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .8; transition: transform .07s, opacity .15s; touch-action: none; } #act svg { display: block; width: 38px; height: 38px; filter: drop-shadow(0 2px 5px #14214a88); } #act .flip { transform: scaleX(-1); } #act kbd { font-size: 12px; background: #14214a99; }
   #act .now { opacity: 1; transform: scale(1.5); margin: 0 10px; } #act button.down { transform: scale(.86); } #goX.off { display: none; }
@@ -76,12 +91,13 @@
 </div>
 <div id="combo"></div>
 <div id="say"><div id="big"></div><div id="small"></div></div>
+<div id="bars"></div>
+<div id="intro"><div id="kick"></div><div id="name"></div></div>
 <div class="card" id="title">
   <h1>Santa vs Everybody</h1>
-  <div class="home"><div id="foes" class="levels"><button><span>Lvl 1. The Elves<i>Easy</i></span></button><button><span>Lvl 2. The Reindeer<i>Medium</i></span></button><button><span>Lvl 3. The Kids<i>Hard</i></span></button></div>
-  <p class="how">Click anywhere to play, or pick a level.<br>Punch and protect yourself.</p></div>
+  <div class="home"><p class="how">Click anywhere to play.<br>Punch and protect yourself.</p></div>
 </div>
-<div class="card" id="end"><h1 id="verdict"></h1><p id="score"></p><div class="foes"><button class="go" id="again"></button><button class="go" id="next"></button></div></div>
+<div class="card" id="end"><h1 id="verdict"></h1><p id="score"></p><div id="clips"></div><div class="foes"><button class="go" id="again"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M20.8 2.6v7h-7z" fill="currentColor"/></svg><span id="againt"></span></button><button class="go" id="next"><span>Play next level</span><svg viewBox="0 0 24 24"><path d="M4 4.2v15.6c0 .9 1 1.4 1.7.9L16 13v-2L5.700 3.300C5 2.800 4 3.300 4 4.200z" fill="currentColor"/><rect x="17" y="3.500" width="3.600" height="17" rx="1.600" fill="currentColor"/></svg></button></div></div>
 <div id="act">
   <div id="tip"></div>
   <div id="joy"><div id="knob"></div></div>
@@ -92,11 +108,12 @@
   <button data-k="TouchX" id="goX"><span class="ico"><svg viewBox="0 0 48 48"><rect x="8" y="20" width="32" height="22" rx="3" fill="#2f7be0"/><rect x="5" y="13" width="38" height="9" rx="3" fill="#4a93f5"/><path d="M21 13h6v29h-6z" fill="#ffd34d"/><path d="M24 13c-9 0-12-9-6-9 4 0 6 5 6 9 0-4 2-9 6-9 6 0 3 9-6 9z" fill="#ffd34d"/></svg></span><kbd data-cap="KeyI">I</kbd></button>
 </div>
 <button id="open">Menu</button>
+<a class="by corner" href="https://x.com/nathanqueme" target="_blank" rel="noopener"><img src="me.jpg" alt=""><span>by @nathanqueme on 𝕏</span></a>
 <div id="menu">
   <h2>Paused</h2>
   <button class="go" id="resume">Resume</button>
   <button class="go plain" id="restart">Restart fight</button>
-  <div id="foes2" class="levels"><button><span>Lvl 1. The Elves<i>Easy</i></span></button><button><span>Lvl 2. The Reindeer<i>Medium</i></span></button><button><span>Lvl 3. The Kids<i>Hard</i></span></button></div>
+  <div id="foes2" class="levels"><button><span>Lvl 1. The Elves<i>Easy</i></span></button><button><span>Lvl 2. The Reindeer<i>Medium</i></span></button><button><span>Lvl 3. The Kids<i>Extremely hard</i></span></button></div>
   <div class="keys">
     <div><p><kbd data-cap="KeyJ">J</kbd><kbd data-cap="KeyK">K</kbd></p>Punch<i>hold for a big one</i></div>
     <div><p><kbd data-cap="KeyL">L</kbd></p>Block<i>hold</i></div>
@@ -105,6 +122,7 @@
     <div><p class="pad"><kbd>&#8593;</kbd><kbd>&#8592;</kbd><kbd>&#8595;</kbd><kbd>&#8594;</kbd></p>Move<i>or <kbd data-cap="KeyW">W</kbd><kbd data-cap="KeyA">A</kbd><kbd data-cap="KeyS">S</kbd><kbd data-cap="KeyD">D</kbd></i></div>
   </div>
   <div class="foes"><button id="music"></button><button id="sounds"></button><button id="home">Home</button></div>
+  <a class="by" href="https://x.com/nathanqueme" target="_blank" rel="noopener"><img src="me.jpg" alt=""><span>by @nathanqueme on 𝕏</span></a>
 </div>
 <div id="note"></div>
 <script>

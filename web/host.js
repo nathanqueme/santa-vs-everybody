@@ -9,7 +9,7 @@ const u32 = (p, n) => new Uint32Array(X.memory.buffer, p >>> 0, Number(n));
 
 // ---- drawing ---------------------------------------------------------------
 const SH = 2048, ROW = 20;
-const P = {}, meshes = [], layers = [[], [], [], []];
+const P = {}, meshes = [], layers = [[], [], [], [], []];
 let T = null, shadow = null, noise = null, scale = 1, W = 0, Ht = 0;
 function program(vs, fs) {
   const p = gl.createProgram();
@@ -49,11 +49,17 @@ function prepare() {
 function resize() {
   const r = Math.min(devicePixelRatio || 1, 2), sw = Math.round(innerWidth * r), sh = Math.round(innerHeight * r);
   const w = Math.max(2, Math.round(sw * scale)), h = Math.max(2, Math.round(sh * scale));
-  if (canvas.width !== sw || canvas.height !== sh) { canvas.width = sw; canvas.height = sh; }
+  // While clips are being made the canvas has room for one, whatever the window.
+  const cw = filming() ? Math.max(sw, CLIP[0]) : sw, ch = filming() ? Math.max(sh, CLIP[1]) : sh;
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   if (w === W && h === Ht) return;
-  W = w; Ht = h;
+  W = w; Ht = h; drop(T); T = targets(w, h, 4);
+}
+function drop(T) {
   if (T) { gl.deleteFramebuffer(T.ms); T.rb.forEach((x) => gl.deleteRenderbuffer(x)); for (const x of [T.hdr, ...T.d, ...T.u]) { gl.deleteFramebuffer(x.f); gl.deleteTexture(x.t); } }
-  const n = Math.min(4, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)[0] ?? 0), ms = gl.createFramebuffer();
+}
+function targets(w, h, most) {
+  const n = Math.min(most, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)[0] ?? 0), ms = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
   const rb = [[gl.RGBA16F, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([fmt, at]) => {
     const b = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, b);
@@ -62,11 +68,11 @@ function resize() {
   });
   const d = [], u = [];
   for (let k = 1; k <= 5; k++) { const a = Math.max(1, w >> k), b = Math.max(1, h >> k); d.push(target(a, b)); if (k < 5) u.push(target(a, b)); }
-  T = { ms, rb, hdr: target(w, h), d, u };
+  return { ms, rb, hdr: target(w, h), d, u };
 }
 // The crowd casts no shadow, which halves what it costs.
 function solids(prog, all) {
-  for (const layer of all ? [0, 1, 2, 3] : [0, 2]) layers[layer].forEach((b, s) => {
+  for (const layer of all ? [0, 1, 2, 3, 4] : [0, 2]) layers[layer].forEach((b, s) => {
     if (!b?.n) return;
     gl.uniform1f(prog.u("uRound"), s === 0 || s === 5 || s === 7 ? 1 : 0);
     gl.bindVertexArray(b.vao); gl.drawElementsInstanced(gl.TRIANGLES, meshes[s].n, gl.UNSIGNED_INT, 0, b.n);
@@ -79,7 +85,8 @@ function world(prog, x) {
   gl.uniform3fv(prog.u("uEye"), x.subarray(32, 35)); gl.uniform1f(prog.u("uTime"), x[35]); gl.uniform1f(prog.u("uMood"), x[51]); gl.uniform3fv(prog.u("uSun"), x.subarray(48, 51));
   bind(prog, "uNoise", 0, noise);
 }
-function draw(x) {
+// `cw` and `ch`: how much of the canvas the picture takes, from its lower left corner.
+function draw(x, cw = canvas.width, ch = canvas.height) {
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
   pass(P.depth, shadow.f, SH, SH); gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.disable(gl.CULL_FACE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
@@ -102,7 +109,7 @@ function draw(x) {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
   for (let i = 3; i >= 0; i--) { const t = T.d[i]; pass(P.up, t.f, t.w, t.h); bind(P.up, "uTex", 0, from.t); gl.uniform2f(P.up.u("uPx"), 1 / from.w, 1 / from.h); full(); from = t; }
   gl.disable(gl.BLEND);
-  pass(P.last, null, canvas.width, canvas.height);
+  pass(P.last, null, cw, ch);
   bind(P.last, "uTex", 0, T.hdr.t); bind(P.last, "uBloom", 1, from.t);
   gl.uniform1f(P.last.u("uHit"), x[47]); gl.uniform1f(P.last.u("uTime"), x[35] % 10); full();
 }
@@ -110,8 +117,13 @@ function draw(x) {
 // ---- sound -----------------------------------------------------------------
 const pcm = [], MUSIC = 8, SOUNDS = 15;
 const kept = (k) => { try { return localStorage.getItem(k) === "off"; } catch { return false; } }, keep = (k, off) => { try { localStorage.setItem(k, off ? "off" : "on"); } catch {} };
-// No music until it is asked for.
-let hush = (() => { try { return localStorage.getItem("tune") !== "on"; } catch { return true; } })(), tune = null;
+// Music belongs to the lobby and to the screen after a fight; a fight has only its own sounds.
+let hush = kept("tune"), tune = null;
+function dj() {
+  if (!tune) return;
+  const want = !hush && !show && (!playing || ended) ? 0.32 : 0;
+  if (tune.want !== want) { tune.want = want; tune.gain.setTargetAtTime(want, ac.currentTime, want ? 0.35 : 0.08); }
+}
 let ac = null, out = null, muted = kept("sound"), track = null;
 function wake() {
   if (ac) { if (ac.state !== "running") ac.resume().catch(() => {}); return; }
@@ -127,7 +139,7 @@ const buffer = (s) => { const b = ac.createBuffer(1, s.length, 32000); b.copyToC
 function music() {
   if (!ac || track || !pcm[MUSIC]) return;
   track = ac.createBufferSource(); track.buffer = buffer(pcm[MUSIC]); track.loop = true;
-  const g = tune = ac.createGain(); g.gain.value = hush ? 0 : 0.32; track.connect(g).connect(out); track.start();
+  const g = tune = ac.createGain(); g.gain.value = 0; track.connect(g).connect(out); track.start(); dj();
 }
 // Recorded voices, dry. Whoever speaks stops speaking first: nothing piles up into an echo.
 // Everybody Santa fights has the same two grunts, in turn: a loud oooh two or three times, then a
@@ -155,14 +167,18 @@ function speak(who, what, gain, rate) {
   cutoff(who);
   let k = Math.floor(Math.random() * set.length); if (set.length > 1 && was?.b === set[k]) k = (k + 1) % set.length;
   const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = set[k]; s.playbackRate.value = rate; g.gain.value = gain; s.connect(g).connect(out); s.start();
+  played(set[k], gain, rate); s.buffer = set[k]; s.playbackRate.value = rate; g.gain.value = gain; s.connect(g).connect(out); s.start();
   const t = talking[who] = { s, g, b: set[k], at: now }; s.onended = () => { t.over = true; };
 }
 function cue(id, gain, rate) {
   if (!ac || ac.state !== "running") return;
+  // The fight behind the home screen is silent: there is only music there.
+  if (!playing || blind || (show && !show.told)) return;
   // The crowd is seen, not heard.
   if (id === 13) return;
   if (id >= 20) {
+    // Nobody makes a sound while being introduced: no one has been hit yet.
+    if (show || last[0] === INTRO || (last[0] !== FIGHT && (id - 20) % 3 === 2)) return;
     // p goes with a punch, h with being hit. Whoever has no h grunts lower.
     const who = WHO[Math.floor((id - 20) / 3)], hit = (id - 20) % 3 < 2, h = hit && clips[who + "_h"];
     return speak(who, h ? "h" : "p", gain, hit && !h ? rate * 0.86 : rate);
@@ -170,14 +186,14 @@ function cue(id, gain, rate) {
   const ring = id === 17; if (ring) id = 4;
   if (!pcm[id]) return;
   const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = pcm[id].b ??= buffer(pcm[id]); s.playbackRate.value = rate; g.gain.value = gain; s.connect(g).connect(out); s.start();
+  s.buffer = pcm[id].b ??= buffer(pcm[id]); if (!ring) played(s.buffer, gain, rate); s.playbackRate.value = rate; g.gain.value = gain; s.connect(g).connect(out); s.start();
   // The sparkle of a power is a sparkle, not a church.
   if (ring) g.gain.setTargetAtTime(0, ac.currentTime + 0.22, 0.05);
 }
 
 // ---- the page --------------------------------------------------------------
 const FOES = [["", ""],
-  ["The Kids", "Hard", "Lvl 3. The Kids"],
+  ["The Kids", "Extremely hard", "Lvl 3. The Kids"],
   ["The Elves", "Easy", "Lvl 1. The Elves"],
   ["", ""],
   ["The Reindeer", "Medium", "Lvl 2. The Reindeer"],
@@ -216,7 +232,7 @@ function hud(x) {
   if (hits !== combo) { combo = hits; if (hits > 1) { text("combo", `${hits} hits`); $("combo").classList.add("on"); lit = performance.now() + 1100; } }
   if (lit && performance.now() > lit) { lit = 0; $("combo").classList.remove("on"); }
   if (phase === INTRO) round = [];
-  if (phase === INTRO) say(FOES[foe][2], FOES[foe][1], "name");
+  if (phase === INTRO) show ? say("") : say(FOES[foe][2], FOES[foe][1], "name");
   else if (phase === READY) say("Ready?");
   else if (phase === FIGHT && down) say("Down!");
   else if (phase === FIGHT) since < 0.8 ? say("Fight!") : say("");
@@ -228,11 +244,26 @@ function hud(x) {
     if (ended) {
       const won = phase === WON;
 const on = phase === NEXT;
-      text("verdict", won ? "Merry Christmas." : on ? `Lvl ${ORDER.indexOf(foe) + 1} done!` : "Down and out."); text("again", won || on ? "Play again" : "Try again");
-      $("next").style.display = on ? "" : "none"; $("again").classList.toggle("plain", on); if (on) text("next", "Play next level");
+      text("verdict", won ? "Merry Christmas." : on ? `Lvl ${ORDER.indexOf(foe) + 1} done!` : "Down and out."); text("againt", won || on ? "Play again" : "Try again");
+      $("next").style.display = on ? "" : "none"; $("again").classList.toggle("plain", on); 
       text("score", on ? `${best === 1 ? "1 hit" : best + " hits"} in a row at best.` : won ? `Everybody beaten in ${time(spent)}, best run ${best === 1 ? "1 hit" : best + " hits"}, ${lost === 1 ? "1 defeat" : lost + " defeats"}.` : `${FOES[foe][0]} ${foe < 3 ? "were" : "was"} too much. This time.`);
     }
   }
+}
+// `layer` 4 is what the page itself adds before a level.
+function rowsOf(layer, shape, xs) {
+  let b = layers[layer][shape];
+  if (!b) {
+    b = layers[layer][shape] = { vao: gl.createVertexArray(), buf: gl.createBuffer(), n: 0 };
+    gl.bindVertexArray(b.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, meshes[shape].i); gl.bindBuffer(gl.ARRAY_BUFFER, meshes[shape].v);
+    for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, k * 12); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
+    [3, 3, 3, 3, 4, 4].reduce((at, size, k) => { gl.enableVertexAttribArray(k + 2); gl.vertexAttribPointer(k + 2, size, gl.FLOAT, false, ROW * 4, at); gl.vertexAttribDivisor(k + 2, 1); return at + size * 4; }, 0);
+  }
+  b.n = xs.length / ROW;
+  if (!b.n) return;
+  gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.bufferData(gl.ARRAY_BUFFER, xs, layer >= 2 ? gl.STREAM_DRAW : gl.DYNAMIC_DRAW);
 }
 const env = {
   page_mesh(shape, vp, vn, ip, inn) {
@@ -242,21 +273,8 @@ const env = {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, u32(ip, inn), gl.STATIC_DRAW);
     meshes[shape] = { v, i, n: Number(inn) };
   },
-  page_rows(layer, shape, p, n) {
-    let b = layers[layer][shape];
-    if (!b) {
-      b = layers[layer][shape] = { vao: gl.createVertexArray(), buf: gl.createBuffer(), n: 0 };
-      gl.bindVertexArray(b.vao);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, meshes[shape].i); gl.bindBuffer(gl.ARRAY_BUFFER, meshes[shape].v);
-      for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, 24, k * 12); }
-      gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-      [3, 3, 3, 3, 4, 4].reduce((at, size, k) => { gl.enableVertexAttribArray(k + 2); gl.vertexAttribPointer(k + 2, size, gl.FLOAT, false, ROW * 4, at); gl.vertexAttribDivisor(k + 2, 1); return at + size * 4; }, 0);
-    }
-    b.n = Number(n) / ROW;
-    if (!b.n) return;
-    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.bufferData(gl.ARRAY_BUFFER, f32(p, n), layer >= 2 ? gl.STREAM_DRAW : gl.DYNAMIC_DRAW);
-  },
-  page_draw: (p, n) => draw(f32(p, n)),
+  page_rows: (layer, shape, p, n) => { keepRows(layer, shape, p, n); if (!blind || layer < 2) rowsOf(layer, shape, f32(p, n)); },
+  page_draw: (p, n) => { if (blind) return; const x = f32(p, n); keepLens(x); film(x); draw(x); },
   page_hud: (p, n) => hud(f32(p, n)),
   page_cue: cue,
   page_pcm: (id, p, n) => { pcm[id] = f32(p, n).slice(); },
@@ -342,10 +360,10 @@ function hands() {
 }
 // Pressed before everything is loaded: it starts as soon as it is.
 let early = 0;
-function begin(foe = ORDER[0]) { if (!H) { early = foe; return; } menu(false); wake(); playing = true; ended = false; $("end").classList.remove("on"); document.body.classList.add("play"); taps.length = 0; X.sr_tell(H, foe); }
-function again() { wake(); const won = last[0] === WON; taps.length = 0; X.sr_tell(H, won ? ORDER[0] : 0); }
+function begin(foe = ORDER[0]) { if (!H) { early = foe; return; } menu(false); wake(); playing = true; ended = false; $("end").classList.remove("on"); document.body.classList.remove("over"); document.body.classList.add("play"); blank(); taps.length = 0; X.sr_tell(H, foe); present(foe); }
+function again() { wake(); blank(); const won = last[0] === WON; taps.length = 0; X.sr_tell(H, won ? ORDER[0] : 0); if (won) present(ORDER[0]); }
 addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("a")) return;
   if (/^(Arrow|Space|Enter)/.test(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === "Escape" || e.key === "p" || e.key === "P") return menu(!paused);
@@ -355,16 +373,17 @@ addEventListener("keydown", (e) => {
   if (!playing) { if (/^(Space|Enter|Arrow\w+|Key[JKLIWASD])$/.test(e.code)) begin(); else if (/^Digit[1-3]$/.test(e.code)) begin(ORDER[e.code[5] - 1]); return; }
   if (ended) { if (/^(Space|Enter)$/.test(e.code)) last[0] === NEXT ? onward() : again(); return; }
   if (e.key === "r" || e.key === "R") return refight();
+  if (show) return skip();
   press(e.code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => { keys.clear(); letGo(); });
 const ORDER = [2, 4, 1];
 let paused = false;
-function menu(on) { paused = on; keys.clear(); taps.length = 0; letGo(); document.body.classList.toggle("paused", on); if (ac) on ? ac.suspend() : ac.resume(); }
+function menu(on) { paused = on; keys.clear(); taps.length = 0; letGo(); document.body.classList.toggle("paused", on); if (ac) on && playing ? ac.suspend() : ac.resume(); }
 // The same opponent from the first bell; the whole evening when that is over.
-function onward() { wake(); taps.length = 0; X.sr_tell(H, 5); }
-function refight() { if (!playing) return begin(); menu(false); taps.length = 0; X.sr_tell(H, ended && last[0] === WON ? ORDER[0] : 0); }
+function onward() { wake(); blank(); taps.length = 0; const next = ORDER[ORDER.indexOf(last[2]) + 1]; X.sr_tell(H, 5); present(next); }
+function refight() { if (!playing) return begin(); menu(false); const over = ended && last[0] === WON; blank(); taps.length = 0; hushTune(); curtain(); X.sr_tell(H, over ? ORDER[0] : 0); last[0] = INTRO; }
 
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointerdown", (e) => {
@@ -372,6 +391,7 @@ canvas.addEventListener("pointerdown", (e) => {
   // Anywhere on the home screen starts the first level.
   if (!playing) { e.preventDefault(); return begin(); }
   wake();
+  if (show) { e.preventDefault(); return skip(); }
   if (e.pointerType === "mouse") { e.preventDefault(); return press("Mouse" + e.button); }
 });
 // The stick walks.
@@ -390,10 +410,10 @@ for (const b of document.querySelectorAll("#act button")) {
   for (const k of ["pointerup", "pointercancel"]) b.addEventListener(k, () => { keys.delete(b.dataset.k); if (touchy && b.id === "goL") keys.delete("TouchR"); });
 }
 $("again").onclick = again; $("next").onclick = onward;
-for (const id of ["foes", "foes2"]) [...$(id).children].forEach((b, i) => { b.onclick = () => { begin(ORDER[i]); b.blur(); }; });
+[...$("foes2").children].forEach((b, i) => { b.onclick = () => { begin(ORDER[i]); b.blur(); }; });
 function labels() { text("sounds", `Sound: ${muted ? "off" : "on"}`); text("music", `Music: ${hush ? "off" : "on"}`); }
 function mute() { muted = !muted; keep("sound", muted); if (out) out.gain.value = muted ? 0 : 0.8; labels(); }
-function quiet() { hush = !hush; keep("tune", hush); if (tune) tune.gain.value = hush ? 0 : 0.32; labels(); }
+function quiet() { hush = !hush; keep("tune", hush); dj(); labels(); }
 for (const [id, f] of [["open", () => menu(!paused)], ["resume", () => menu(false)], ["restart", refight], ["home", () => location.reload()], ["sounds", mute], ["music", quiet]]) $(id).onclick = () => { f(); $(id).blur(); };
 labels();
 
@@ -414,7 +434,8 @@ function tick(now) {
   const ms = now - prev; prev = now;
   if (window.held || paused) return;
   pace(ms); resize(); hands();
-  X.sr_frame(H, Math.min(ms / 1000, 0.06), innerWidth / innerHeight);
+  const dt = Math.min(ms / 1000, 0.06); dj();
+  direct(dt); roll(dt); project(Math.min(ms / 1000, 0.25)); X.sr_frame(H, dt, innerWidth / innerHeight); watch();
 }
 (async () => {
   if (!gl) { $("note").textContent = "This needs a browser with WebGL 2."; return; }
@@ -425,6 +446,8 @@ function tick(now) {
   H = X.sr_open(ask.has("still") ? 0 : 1);
   window.santa = { X, H, last: () => last, begin, draw: (dt) => { resize(); X.sr_frame(H, dt, innerWidth / innerHeight); } };
   document.body.classList.add("ready");
+  // Most browsers hold sound back until the first press; the ones that do not have music right away.
+  wake();
   if (early) begin(early);
   requestAnimationFrame((t) => { prev = t; tick(t); });
   // Sounds after the first pictures, one at a time.
