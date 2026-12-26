@@ -330,7 +330,8 @@ function coach({ phase, down, juice, theirs, wind }) {
   blow = power;
   $("goD").classList.toggle("now", power === 10); $("goB").classList.toggle("now", power > 0);
   $("goX").classList.toggle("off", juice < 0.6);
-  for (const [id, ...k] of [["goL", "KeyJ", "Mouse0", "TouchL", ...(touchy ? ["TouchR"] : [])], ["goR", "KeyK", "Mouse2", "TouchR"], ["goX", "KeyI", "TouchX"], ["goB", "KeyL", "TouchB"], ["goD", "Space", "TouchD"]]) $(id).classList.toggle("down", any(...k));
+  for (const [id, ...k] of [["goL", "KeyJ", "Mouse0", "TouchL", ...(touchy ? ["TouchR"] : [])], ["goR", "KeyK", "Mouse2", "TouchR"], ["goX", "KeyI", "TouchX"], ["goD", "Space", "TouchD"]]) $(id).classList.toggle("down", any(...k));
+  $("goB").classList.toggle("down", guard); $("goB").setAttribute("aria-pressed", guard);
   text("tip", down || !power ? "" : power === 10 && !touchy ? "Block or dodge!" : touchy ? "Protect!" : "Block!");
 }
 function shout(words) { text("combo", words); $("combo").classList.add("on"); lit = performance.now() + 900; }
@@ -341,12 +342,20 @@ let playing = false, stick = null, wander = [0, 0];
 function letGo() { stick = null; wander = [0, 0]; $("knob").style.transform = ""; }
 const TAP = { KeyJ: 1, KeyK: 2, KeyI: 3, KeyE: 3, Space: 4, Mouse0: 1, Mouse2: 2, Mouse1: 3, TouchL: 1, TouchR: 2, TouchX: 3, TouchD: 4 };
 const any = (...k) => k.some((x) => keys.has(x));
+// Protecting is one tap: the arms stay up until the next tap, or until a blow lands on him, on the arms or not.
+const GUARD = new Set(["KeyL", "ShiftLeft", "ShiftRight", "TouchB"]);
+let guard = false, well = [0, 0];
+function watch() {
+  const [life, arms] = [last[3], last[23]]; if (last[0] !== FIGHT || life < well[0] || arms < well[1]) guard = false;
+  well = [life, arms];
+}
 // One key, one thing: J and K only ever punch, the arrows only ever move, space only ever dodges.
 let other = false;
 function press(code) {
   // One punch button on a phone: left, right, left.
   if (touchy && code === "TouchL") { other = !other; if (!other) code = "TouchR"; }
   keys.add(code);
+  if (GUARD.has(code)) { if (last[0] === FIGHT) guard = !guard; return; }
   // On a phone there is no button for the present: once it is loaded, some punches throw it.
   const gift = /^Touch[LR]$/.test(code) && last[5] >= 0.6 && Math.random() < 0.4;
   if (gift) taps.push(3); else if (TAP[code]) taps.push(TAP[code]);
@@ -355,7 +364,7 @@ function hands() {
   const x = (any("ArrowRight", "KeyD") ? 1 : 0) - (any("ArrowLeft", "KeyA") ? 1 : 0) + wander[0];
   const y = (any("ArrowUp", "KeyW") ? 1 : 0) - (any("ArrowDown", "KeyS") ? 1 : 0) + wander[1];
   // Stepping back keeps the arms up.
-  const block = any("KeyL", "ShiftLeft", "ShiftRight", "TouchB") ? 1 : 0;
+  watch(); const block = guard ? 1 : 0;
   X.sr_hands(H, Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)), block | (any("KeyJ", "Mouse0", "TouchL") ? 2 : 0) | (any("KeyK", "Mouse2", "TouchR") ? 4 : 0), taps.shift() ?? 0);
 }
 // Pressed before everything is loaded: it starts as soon as it is.

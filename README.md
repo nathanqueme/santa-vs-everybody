@@ -17,7 +17,7 @@ After each fight, the knockout and your best run of hits are there as two short 
 | WASD or arrows | move; the camera stays on the other one, so left and right circle him |
 | J, K, or the mouse buttons | left and right. Left then right makes a combination |
 | hold J or K | hook, uppercut |
-| L or Shift | block |
+| L or Shift | block: one tap puts the arms up, and they stay up until the next tap or until you are hit |
 | space and a direction | roll: nothing can touch you for a moment |
 | I or E | throw a present, when the meter is green |
 | Escape, R | menu, restart the fight |

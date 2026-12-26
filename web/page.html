@@ -65,7 +65,7 @@
   .paused .card, .paused #intro, .paused #say, .paused #combo { visibility: hidden; } @media (pointer: coarse) { .keys { display: none; } } @media (max-width: 660px) { .keys { flex-wrap: wrap; justify-content: center; } }
   #act { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: none; align-items: center; justify-content: center; gap: 12px; pointer-events: none; } .fighting #act { display: flex; } .paused #act { display: none; }
   #act button { pointer-events: auto; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .8; transition: transform .07s, opacity .15s; touch-action: none; } #act svg { display: block; width: 38px; height: 38px; filter: drop-shadow(0 2px 5px #14214a88); } #act .flip { transform: scaleX(-1); } #act kbd { font-size: 12px; background: #14214a99; }
-  #act .now { opacity: 1; transform: scale(1.5); margin: 0 10px; } #act button.down { transform: scale(.86); } #goX.off { display: none; }
+  #act .now { opacity: 1; transform: scale(1.5); margin: 0 10px; } #act button.down { transform: scale(.86); } #act #goB.down { opacity: 1; transform: scale(1.25); } #goB.down svg { filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 12px #4a93f5); } #goX.off { display: none; }
   #tip { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; font-size: 15px; font-weight: 700; text-shadow: 0 1px 6px #14214acc; }
   #note { position: fixed; inset: auto 20px 20px; text-align: center; pointer-events: none; }
   #joy { display: none; }
@@ -76,7 +76,7 @@
     #act #goR, #act #goX, #act #goD { display: none; }
     #goL, #goB { border-radius: 50%; justify-content: center; } #act #goL, #act #goB { background: #14214a66; border: 2px solid #ffffff55; box-sizing: border-box; opacity: 1; }
     #goL { width: 108px; height: 108px; right: 14px; bottom: 26px; } #goB { width: 84px; height: 84px; right: 134px; bottom: 14px; } #act #goL svg { width: 66px; height: 66px; } #act #goB svg { width: 48px; height: 48px; }
-    #act .now { margin: 0; transform: scale(1.15); border-color: #fff !important; } #act button.down { transform: scale(.9); } #act #goL.down { background: #e02222; border-color: #fff; box-shadow: 0 0 0 8px #e0222255; } #act #goB.down { background: #4a93f5; border-color: #fff; box-shadow: 0 0 0 8px #4a93f555; }
+    #act .now { margin: 0; transform: scale(1.15); border-color: #fff !important; } #act button.down { transform: scale(.9); } #act #goL.down { background: #e02222; border-color: #fff; box-shadow: 0 0 0 8px #e0222255; } #act #goB.down { transform: scale(1.06); background: #4a93f5; border-color: #fff; box-shadow: 0 0 0 8px #4a93f555; }
     #tip { bottom: 224px; font-size: 19px; }
     .play #open { top: 78px; bottom: auto; right: 14px; }
   }
@@ -120,7 +120,7 @@
   <div id="foes2" class="levels"><button><span>Lvl 1. The Elves<i>Easy</i></span></button><button><span>Lvl 2. The Reindeer<i>Medium</i></span></button><button><span>Lvl 3. The Kids<i>Extremely hard</i></span></button></div>
   <div class="keys">
     <div><p><kbd data-cap="KeyJ">J</kbd><kbd data-cap="KeyK">K</kbd></p>Punch<i>hold for a big one</i></div>
-    <div><p><kbd data-cap="KeyL">L</kbd></p>Block<i>hold</i></div>
+    <div><p><kbd data-cap="KeyL">L</kbd></p>Protect<i>tap: on, tap again: off</i></div>
     <div><p><kbd class="wide">Space</kbd></p>Dodge<i>any way you like</i></div>
     <div><p><kbd data-cap="KeyI">I</kbd></p>Present<i>throw it</i></div>
     <div><p class="pad"><kbd>&#8593;</kbd><kbd>&#8592;</kbd><kbd>&#8595;</kbd><kbd>&#8594;</kbd></p>Move<i>or <kbd data-cap="KeyW">W</kbd><kbd data-cap="KeyA">A</kbd><kbd data-cap="KeyS">S</kbd><kbd data-cap="KeyD">D</kbd></i></div>
