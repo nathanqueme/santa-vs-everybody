@@ -49,6 +49,8 @@ blood test --release
 ./build.sh   # dist/index.html, one file
 ```
 
+The finished page in `dist` is committed, because Vercel cannot compile Blood: build before you commit, and every push to `main` goes live.
+
 The other one: [Bloody Santa](https://github.com/nathanqueme/bloody-santa).
 
 MIT licence.

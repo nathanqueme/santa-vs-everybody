@@ -9,4 +9,4 @@ pathlib.Path("dist/index.html").write_text(page)
 print(f"dist/index.html {len(page) / 1024:.0f} KB")
 pathlib.Path("dist/card.jpg").write_bytes(pathlib.Path("web/card.jpg").read_bytes())
 # Vercel gives the analytics script its address while it builds, so the page is finished there.
-pathlib.Path("dist/vercel.json").write_bytes(pathlib.Path("web/vercel.json").read_bytes())
+for f in ("vercel.json", "site.sh"): pathlib.Path("dist", f).write_bytes(pathlib.Path("web", f).read_bytes())
